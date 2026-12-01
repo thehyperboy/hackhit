@@ -3,12 +3,12 @@
  *
  * Dedicated gaming and competitive programming arena featuring:
  * 1. Coding games catalog (Speed Syntax Racer, Bug Hunter, 1v1 Algorithm Duel, SQL Detective, CSS Battle)
- * 2. Playable interactive Quick Sprint challenge directly in the browser
- * 3. Real-world Collegiate Leaderboard architecture (no fake/mock data; blank until students play)
+ * 2. Playable interactive Quick Sprint practice challenge directly in the browser
+ * 3. Real-world Campus Leaderboard backed by Supabase student profiles & completed Arena matches
  * 4. 100% mobile & desktop responsive with touch-optimized controls
  */
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   Trophy,
@@ -28,9 +28,21 @@ import {
   Code2,
   Bug,
   Layout,
+  Loader2,
+  AlertCircle,
+  RefreshCw,
+  Users,
 } from 'lucide-react'
 
 import { TopNav } from './TopNav'
+import {
+  fetchCampusLeaderboard,
+  filterLeaderboardEntries,
+  resolveBadgeStyle,
+  type ArenaSchemaStatus,
+  type LeaderboardEntry,
+  type LeaderboardFilter,
+} from '../lib/leaderboard'
 
 export interface CodingGamesArenaProps {
   session?: Session | null
@@ -45,23 +57,6 @@ export interface CodingGamesArenaProps {
   onNavigateToSignup: () => void
   onSignOut?: () => void
 }
-
-export interface LeaderboardPlayer {
-  rank: number
-  name: string
-  handle: string
-  university: string
-  avatarUrl: string
-  rating: number
-  wins: number
-  losses: number
-  winRate: number
-  badge: string
-  badgeColor: string
-  recentActivity: string
-}
-
-const STORAGE_LEADERBOARD_KEY = 'hackhit_real_leaderboard'
 
 interface CodingGame {
   id: string
@@ -195,6 +190,77 @@ const SPRINT_QUESTIONS: SprintQuestion[] = [
   },
 ]
 
+function getPlayerInitials(fullName: string): string {
+  return (
+    fullName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'S'
+  )
+}
+
+function PlayerAvatar({
+  player,
+  hasError,
+  onError,
+  sizeClass,
+  textSizeClass,
+}: {
+  player: LeaderboardEntry
+  hasError: boolean
+  onError: () => void
+  sizeClass: string
+  textSizeClass: string
+}) {
+  if (player.avatarUrl && !hasError) {
+    return (
+      <img
+        src={player.avatarUrl}
+        alt={player.fullName}
+        onError={onError}
+        className={`${sizeClass} rounded-full border border-[#050505] object-cover shrink-0`}
+      />
+    )
+  }
+  return (
+    <span
+      className={`grid ${sizeClass} place-items-center rounded-full border border-[#050505] bg-[#F5F04A] ${textSizeClass} font-black text-[#050505] shrink-0`}
+    >
+      {getPlayerInitials(player.fullName)}
+    </span>
+  )
+}
+
+function PlayerBadgePill({
+  player,
+  compact = false,
+}: {
+  player: LeaderboardEntry
+  compact?: boolean
+}) {
+  const sizeStyles = compact ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px]'
+  if (player.badge) {
+    return (
+      <span
+        className={`inline-block rounded-full border border-[#050505] font-black uppercase tracking-wider shrink-0 ${sizeStyles} ${resolveBadgeStyle(
+          player.badge
+        )}`}
+      >
+        {player.badge}
+      </span>
+    )
+  }
+  return (
+    <span
+      className={`inline-block rounded-full border border-[#050505]/30 bg-[#E9E7D8] font-bold uppercase tracking-wider text-[#050505]/65 shrink-0 ${sizeStyles}`}
+    >
+      {player.isRanked ? '—' : 'Unranked'}
+    </span>
+  )
+}
+
 export function CodingGamesArena({
   session,
   onNavigateToHome,
@@ -208,22 +274,20 @@ export function CodingGamesArena({
   onNavigateToSignup,
   onSignOut,
 }: CodingGamesArenaProps) {
-  // Real Leaderboard state (persisted in localStorage, completely empty if no one has played yet)
-  const [players, setPlayers] = useState<LeaderboardPlayer[]>(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_LEADERBOARD_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored)
-        if (Array.isArray(parsed)) return parsed
-      }
-    } catch {
-      // ignore
-    }
-    return []
-  })
+  // Real Supabase Campus Leaderboard state
+  const [players, setPlayers] = useState<LeaderboardEntry[]>([])
+  const [totalRegisteredCount, setTotalRegisteredCount] = useState(0)
+  const [rankedCount, setRankedCount] = useState(0)
+  const [unrankedCount, setUnrankedCount] = useState(0)
+  const [completedMatchesCount, setCompletedMatchesCount] = useState(0)
+  const [schemaStatus, setSchemaStatus] = useState<ArenaSchemaStatus>('profiles_only')
+  const [isLoadingLeaderboard, setIsLoadingLeaderboard] = useState(true)
+  const [isRefreshingLeaderboard, setIsRefreshingLeaderboard] = useState(false)
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null)
+  const [avatarErrors, setAvatarErrors] = useState<Record<string, boolean>>({})
 
   // Leaderboard filters
-  const [leaderboardFilter, setLeaderboardFilter] = useState<'all' | 'mru' | 'top'>('all')
+  const [leaderboardFilter, setLeaderboardFilter] = useState<LeaderboardFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
 
   // Interactive Sprint Game State
@@ -234,27 +298,54 @@ export function CodingGamesArena({
   const [isAnswerSubmitted, setIsAnswerSubmitted] = useState(false)
   const [sprintFinished, setSprintFinished] = useState(false)
 
-  // Filter leaderboard
+  const applyLeaderboardResult = useCallback(
+    (result: Awaited<ReturnType<typeof fetchCampusLeaderboard>>) => {
+      if (result.error) {
+        setLeaderboardError(result.error)
+      } else {
+        setLeaderboardError(null)
+        setPlayers(result.entries)
+        setTotalRegisteredCount(result.totalRegisteredCount)
+        setRankedCount(result.rankedCount)
+        setUnrankedCount(result.unrankedCount)
+        setCompletedMatchesCount(result.completedMatchesCount)
+        setSchemaStatus(result.schemaStatus)
+      }
+      setIsLoadingLeaderboard(false)
+      setIsRefreshingLeaderboard(false)
+    },
+    []
+  )
+
+  const loadLeaderboard = useCallback(
+    async (options?: { signal?: AbortSignal; isManualRefresh?: boolean }) => {
+      if (options?.isManualRefresh) {
+        setIsRefreshingLeaderboard(true)
+      } else {
+        setIsLoadingLeaderboard(true)
+      }
+      setLeaderboardError(null)
+
+      const result = await fetchCampusLeaderboard({ signal: options?.signal })
+      if (options?.signal?.aborted) return
+      applyLeaderboardResult(result)
+    },
+    [applyLeaderboardResult]
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchCampusLeaderboard({ signal: controller.signal }).then((result) => {
+      if (!controller.signal.aborted) {
+        applyLeaderboardResult(result)
+      }
+    })
+    return () => controller.abort()
+  }, [applyLeaderboardResult, session?.user?.id])
+
+  // Filter leaderboard using real database-derived profiles & Arena records
   const filteredPlayers = useMemo(() => {
-    let list = [...players]
-
-    if (leaderboardFilter === 'mru') {
-      list = list.filter((p) => p.university.toLowerCase().includes('malla reddy'))
-    } else if (leaderboardFilter === 'top') {
-      list = list.slice(0, 3)
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim()
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.handle.toLowerCase().includes(q) ||
-          p.university.toLowerCase().includes(q)
-      )
-    }
-
-    return list
+    return filterLeaderboardEntries(players, leaderboardFilter, searchQuery)
   }, [players, leaderboardFilter, searchQuery])
 
   // Start sprint handler
@@ -276,82 +367,14 @@ export function CodingGamesArena({
     }
   }
 
-  // Next question or record real player entry
+  // Advance to next sprint question or finish practice sprint (never fabricates leaderboard stats)
   const handleNextQuestion = () => {
     if (sprintIndex + 1 < SPRINT_QUESTIONS.length) {
       setSprintIndex((prev) => prev + 1)
       setSelectedAnswer(null)
       setIsAnswerSubmitted(false)
     } else {
-      const finalScore =
-        score + (selectedAnswer === SPRINT_QUESTIONS[sprintIndex].correctIndex ? 100 : 0)
       setSprintFinished(true)
-
-      // Record real player score on the collegiate leaderboard
-      const playerName =
-        session?.user?.user_metadata?.full_name ||
-        session?.user?.email?.split('@')[0] ||
-        'Campus Challenger'
-      const playerHandle =
-        session?.user?.email?.split('@')[0] ||
-        `player_${Math.floor(Math.random() * 9000 + 1000)}`
-      const playerUniv =
-        session?.user?.user_metadata?.university ||
-        'University Student'
-      const calculatedElo = 1400 + finalScore * 4
-
-      setPlayers((prev) => {
-        const existingIndex = prev.findIndex((p) => p.handle === `@${playerHandle}`)
-        let updated: LeaderboardPlayer[]
-
-        if (existingIndex >= 0) {
-          const current = prev[existingIndex]
-          const newWins = finalScore >= 200 ? current.wins + 1 : current.wins
-          const newLosses = finalScore < 200 ? current.losses + 1 : current.losses
-          const totalMatches = newWins + newLosses
-          const winRate = totalMatches > 0 ? Math.round((newWins / totalMatches) * 100) : 100
-
-          const updatedPlayer: LeaderboardPlayer = {
-            ...current,
-            rating: Math.max(current.rating, calculatedElo),
-            wins: newWins,
-            losses: newLosses,
-            winRate,
-            recentActivity: `Scored ${finalScore} pts in Quick Sprint`,
-          }
-          updated = [...prev]
-          updated[existingIndex] = updatedPlayer
-        } else {
-          const newPlayer: LeaderboardPlayer = {
-            rank: 1,
-            name: playerName,
-            handle: `@${playerHandle}`,
-            university: playerUniv,
-            avatarUrl:
-              session?.user?.user_metadata?.avatar_url ||
-              'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-            rating: calculatedElo,
-            wins: finalScore >= 200 ? 1 : 0,
-            losses: finalScore < 200 ? 1 : 0,
-            winRate: finalScore >= 200 ? 100 : 0,
-            badge: finalScore >= 300 ? 'Grandmaster' : finalScore >= 200 ? 'Speed Demon' : 'Rising Star',
-            badgeColor: finalScore >= 300 ? 'bg-[#F5F04A] text-[#050505]' : 'bg-emerald-300 text-[#050505]',
-            recentActivity: `Scored ${finalScore} pts in Quick Sprint`,
-          }
-          updated = [...prev, newPlayer]
-        }
-
-        // Sort descending by rating and re-rank
-        updated.sort((a, b) => b.rating - a.rating)
-        updated = updated.map((p, idx) => ({ ...p, rank: idx + 1 }))
-
-        try {
-          localStorage.setItem(STORAGE_LEADERBOARD_KEY, JSON.stringify(updated))
-        } catch {
-          // ignore
-        }
-        return updated
-      })
     }
   }
 
@@ -402,25 +425,25 @@ export function CodingGamesArena({
                   <Flame size={14} />
                 </span>
                 <span className="text-xs font-bold text-[#E9E7D8]">
-                  <strong className="text-[#F5F04A]">{players.length}</strong> Ranked Players
+                  <strong className="text-[#F5F04A]">{rankedCount}</strong> Ranked Players
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-400 text-[#050505]">
-                  <Trophy size={14} />
+                  <Users size={14} />
                 </span>
                 <span className="text-xs font-bold text-[#E9E7D8]">
-                  <strong className="text-emerald-300">6</strong> Battle Arenas
+                  <strong className="text-emerald-300">{totalRegisteredCount}</strong> Registered Students
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-400 text-[#050505]">
-                  <Zap size={14} />
+                  <Trophy size={14} />
                 </span>
                 <span className="text-xs font-bold text-[#E9E7D8]">
-                  <strong className="text-amber-300">100%</strong> Verified Collegiate
+                  <strong className="text-amber-300">{CODING_GAMES.length}</strong> Battle Arenas
                 </span>
               </div>
             </div>
@@ -568,8 +591,8 @@ export function CodingGamesArena({
                 Sprint Completed!
               </h3>
 
-              <p className="text-xs sm:text-sm font-bold text-[#050505]/80 max-w-sm mx-auto">
-                You earned <strong>+{score} XP</strong> and your score has been added to the collegiate leaderboard!
+              <p className="text-xs sm:text-sm font-bold text-[#050505]/80 max-w-md mx-auto">
+                You earned <strong>+{score} practice XP</strong> in Quick Sprint! Competitive Campus Leaderboard ratings and records update strictly from verified completed Arena matches.
               </p>
 
               <div className="flex items-center justify-center gap-3 pt-2">
@@ -719,9 +742,25 @@ export function CodingGamesArena({
               <p className="mt-1 text-xs sm:text-sm text-[#39382f]">
                 Real student coders ranked by battle Elo, win streaks, and solved challenges across universities.
               </p>
+              {!isLoadingLeaderboard && !leaderboardError && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-bold text-[#050505]/75">
+                  <span className="rounded-full border border-[#050505]/25 bg-[#E9E7D8]/70 px-2.5 py-0.5">
+                    {totalRegisteredCount} Registered {totalRegisteredCount === 1 ? 'Student' : 'Students'}
+                  </span>
+                  <span className="rounded-full border border-[#050505]/25 bg-[#F5F04A]/50 px-2.5 py-0.5">
+                    {rankedCount} Ranked
+                  </span>
+                  <span className="rounded-full border border-[#050505]/25 bg-white px-2.5 py-0.5">
+                    {unrankedCount} Unranked
+                  </span>
+                  <span className="rounded-full border border-[#050505]/25 bg-white px-2.5 py-0.5">
+                    {completedMatchesCount} Completed {completedMatchesCount === 1 ? 'Match' : 'Matches'}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Filter Tabs */}
+            {/* Filter Tabs & Refresh */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -758,6 +797,17 @@ export function CodingGamesArena({
               >
                 Top 3 Champions
               </button>
+
+              <button
+                type="button"
+                onClick={() => void loadLeaderboard({ isManualRefresh: true })}
+                disabled={isLoadingLeaderboard || isRefreshingLeaderboard}
+                aria-label="Refresh leaderboard"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#050505]/30 bg-white px-3 py-1 text-xs font-bold text-[#050505] hover:bg-[#E9E7D8] disabled:opacity-50"
+              >
+                <RefreshCw size={12} className={isRefreshingLeaderboard ? 'animate-spin' : ''} />
+                <span>Refresh</span>
+              </button>
             </div>
           </div>
 
@@ -771,43 +821,123 @@ export function CodingGamesArena({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search players by name, handle, or college..."
+              placeholder="Search players by name, username, or university..."
               className="w-full rounded-xl border-[1.5px] border-[#050505] bg-white pl-10 pr-4 py-2.5 text-xs sm:text-sm font-medium text-[#050505] outline-none shadow-[2px_2px_0_#050505]"
             />
           </div>
 
-          {/* REAL ARCHITECTURE: EMPTY STATE WHEN NO REAL PLAYERS HAVE COMPETED YET */}
-          {filteredPlayers.length === 0 ? (
+          {/* 1. LOADING STATE */}
+          {isLoadingLeaderboard ? (
+            <div className="rounded-[24px] border-[2px] border-dashed border-[#050505]/30 bg-[#E9E7D8]/40 p-8 sm:p-12 text-center mt-6">
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[2px_2px_0_#050505]">
+                <Loader2 size={24} className="animate-spin" />
+              </div>
+              <h3 className="mt-4 font-black text-lg text-[#050505] uppercase">
+                Loading Campus Leaderboard
+              </h3>
+              <p className="mt-1.5 text-xs text-[#050505]/70 max-w-md mx-auto leading-relaxed">
+                Fetching genuine registered student profiles and verified Arena match statistics from Supabase...
+              </p>
+            </div>
+          ) : leaderboardError ? (
+            /* 2. ERROR AND RETRY STATE */
+            <div className="rounded-[24px] border-[2px] border-[#050505] bg-red-50 p-8 sm:p-10 text-center mt-6 shadow-[4px_4px_0_#050505]">
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 border-[#050505] bg-white text-red-700 shadow-[2px_2px_0_#050505]">
+                <AlertCircle size={24} />
+              </div>
+              <h3 className="mt-4 font-black text-lg text-[#050505] uppercase">
+                Unable to Load Leaderboard
+              </h3>
+              <p className="mt-1.5 text-xs text-[#050505]/80 max-w-md mx-auto leading-relaxed">
+                {leaderboardError}
+              </p>
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={() => void loadLeaderboard()}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                >
+                  <RefreshCw size={12} />
+                  <span>Retry</span>
+                </button>
+              </div>
+            </div>
+          ) : players.length === 0 ? (
+            /* 3. NO REGISTERED PLAYERS STATE */
             <div className="rounded-[24px] border-[2px] border-dashed border-[#050505]/30 bg-[#E9E7D8]/40 p-8 sm:p-12 text-center mt-6">
               <div className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 border-[#050505] bg-white text-[#050505] shadow-[2px_2px_0_#050505]">
+                <Users size={24} />
+              </div>
+              <h3 className="mt-4 font-black text-lg text-[#050505] uppercase">
+                No Players Registered Yet
+              </h3>
+              <p className="mt-1.5 text-xs text-[#050505]/70 max-w-md mx-auto leading-relaxed">
+                No registered student profiles were found in the database yet. Once students create HackhIt accounts, their profiles will appear here.
+              </p>
+            </div>
+          ) : leaderboardFilter === 'top' && rankedCount === 0 ? (
+            /* 4. NO RATED PLAYERS STATE (TOP 3 CHAMPIONS) */
+            <div className="rounded-[24px] border-[2px] border-dashed border-[#050505]/30 bg-[#E9E7D8]/40 p-8 sm:p-12 text-center mt-6">
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[2px_2px_0_#050505]">
                 <Trophy size={24} />
               </div>
-
               <h3 className="mt-4 font-black text-lg text-[#050505] uppercase">
-                No Arena Rankings Yet
+                No Rated Players Yet
               </h3>
-
               <p className="mt-1.5 text-xs text-[#050505]/70 max-w-md mx-auto leading-relaxed">
-                No students have recorded scores on the arena leaderboard yet. Complete a coding game sprint above to record the first verified score and claim Rank #1!
+                There are {totalRegisteredCount} registered {totalRegisteredCount === 1 ? 'student' : 'students'} on HackhIt, but no completed competitive Arena matches exist yet. Top 3 Champions will appear once players earn real Elo ratings.
               </p>
-
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardFilter('all')}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                >
+                  <span>View Registered Players ({totalRegisteredCount})</span>
+                </button>
+              </div>
+            </div>
+          ) : filteredPlayers.length === 0 ? (
+            /* 5. EMPTY FILTER / SEARCH STATE */
+            <div className="rounded-[24px] border-[2px] border-dashed border-[#050505]/30 bg-[#E9E7D8]/40 p-8 sm:p-12 text-center mt-6">
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-full border-2 border-[#050505] bg-white text-[#050505] shadow-[2px_2px_0_#050505]">
+                <Search size={24} />
+              </div>
+              <h3 className="mt-4 font-black text-lg text-[#050505] uppercase">
+                No Matching Players Found
+              </h3>
+              <p className="mt-1.5 text-xs text-[#050505]/70 max-w-md mx-auto leading-relaxed">
+                No registered students matched your current campus filter or search query.
+              </p>
               <div className="mt-5">
                 <button
                   type="button"
                   onClick={() => {
-                    const el = document.getElementById('quick-sprint')
-                    if (el) el.scrollIntoView({ behavior: 'smooth' })
-                    handleStartSprint()
+                    setLeaderboardFilter('all')
+                    setSearchQuery('')
                   }}
                   className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
                 >
-                  <Play size={12} />
-                  <span>Play Quick Sprint Challenge</span>
+                  <RotateCcw size={12} />
+                  <span>Reset Filters</span>
                 </button>
               </div>
             </div>
           ) : (
             <>
+              {/* Honest notice when real student profiles exist without completed Arena matches */}
+              {rankedCount === 0 && (
+                <div className="mt-4 mb-2 rounded-2xl border-[1.5px] border-[#050505] bg-[#E9E7D8]/60 px-4 py-3 text-xs text-[#050505] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <strong className="font-black uppercase">No Rated Players Yet:</strong>{' '}
+                    Showing {filteredPlayers.length} real registered {filteredPlayers.length === 1 ? 'student' : 'students'} as <span className="font-bold">Unranked</span>.{' '}
+                    {schemaStatus === 'profiles_only'
+                      ? 'Arena match history tables are not yet active in Supabase.'
+                      : 'No completed Arena matches have been recorded yet.'}
+                  </div>
+                </div>
+              )}
+
               {/* Desktop Leaderboard Table */}
               <div className="hidden md:block overflow-x-auto mt-4">
                 <table className="w-full text-left text-xs">
@@ -823,19 +953,23 @@ export function CodingGamesArena({
                   </thead>
                   <tbody className="divide-y divide-[#050505]/10 font-medium">
                     {filteredPlayers.map((player) => {
-                      const isTop3 = player.rank <= 3
+                      const isTop3 = player.isRanked && player.rank !== null && player.rank <= 3
 
                       return (
                         <tr
-                          key={player.handle}
+                          key={player.playerId}
                           className={`hover:bg-[#E9E7D8]/40 transition-colors ${
-                            player.rank === 1 ? 'bg-[#F5F04A]/15 font-bold' : ''
+                            player.isRanked && player.rank === 1 ? 'bg-[#F5F04A]/15 font-bold' : ''
                           }`}
                         >
                           {/* Rank */}
                           <td className="py-3.5 px-3">
                             <div className="flex items-center gap-1.5">
-                              {player.rank === 1 ? (
+                              {!player.isRanked || player.rank === null ? (
+                                <span className="inline-block rounded-full border border-[#050505]/30 bg-[#E9E7D8] px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#050505]/70">
+                                  Unranked
+                                </span>
+                              ) : player.rank === 1 ? (
                                 <span className="grid h-7 w-7 place-items-center rounded-lg border border-[#050505] bg-[#F5F04A] font-black text-[#050505] shadow-[1px_1px_0_#050505]">
                                   1
                                 </span>
@@ -858,18 +992,24 @@ export function CodingGamesArena({
                           {/* Player Profile */}
                           <td className="py-3.5 px-3">
                             <div className="flex items-center gap-2.5">
-                              <img
-                                src={player.avatarUrl}
-                                alt={player.name}
-                                className="h-9 w-9 rounded-full border border-[#050505] object-cover"
+                              <PlayerAvatar
+                                player={player}
+                                hasError={Boolean(avatarErrors[player.playerId])}
+                                onError={() =>
+                                  setAvatarErrors((prev) => ({ ...prev, [player.playerId]: true }))
+                                }
+                                sizeClass="h-9 w-9"
+                                textSizeClass="text-xs"
                               />
                               <div>
                                 <div className="font-black text-sm text-[#050505] flex items-center gap-1.5">
-                                  {player.name}
+                                  {player.fullName}
                                   {isTop3 && <Crown size={12} className="text-amber-500" />}
                                 </div>
                                 <div className="text-[11px] font-mono text-[#050505]/60">
-                                  {player.handle}
+                                  {player.username
+                                    ? `@${player.username}`
+                                    : `ID: ${player.playerId.slice(0, 8)}`}
                                 </div>
                               </div>
                             </div>
@@ -877,28 +1017,59 @@ export function CodingGamesArena({
 
                           {/* University */}
                           <td className="py-3.5 px-3 font-semibold text-xs text-[#050505]">
-                            {player.university}
+                            {player.university || (
+                              <span className="text-[#050505]/45 italic font-normal">
+                                Not specified
+                              </span>
+                            )}
                           </td>
 
                           {/* Elo Rating */}
                           <td className="py-3.5 px-3 font-mono font-black text-sm text-[#050505]">
-                            {player.rating}
+                            {player.isRanked && player.currentElo !== null ? (
+                              <div>
+                                <span>{player.currentElo}</span>
+                                {player.highestElo !== null && (
+                                  <span className="block text-[10px] font-medium text-[#050505]/55">
+                                    Peak {player.highestElo}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs font-bold text-[#050505]/50">Not rated</span>
+                            )}
                           </td>
 
                           {/* Record */}
                           <td className="py-3.5 px-3 text-[11px]">
-                            <span className="text-emerald-700 font-bold">{player.wins}W</span>{' '}
-                            <span className="text-red-700 font-bold">{player.losses}L</span>{' '}
-                            <span className="text-[#050505]/50">({player.winRate}% win rate)</span>
+                            {player.completedMatches > 0 ? (
+                              <div>
+                                <span className="text-emerald-700 font-bold">{player.wins}W</span>{' '}
+                                <span className="text-red-700 font-bold">{player.losses}L</span>
+                                {player.draws > 0 && (
+                                  <>
+                                    {' '}
+                                    <span className="text-[#050505]/70 font-bold">{player.draws}D</span>
+                                  </>
+                                )}{' '}
+                                <span className="text-[#050505]/60">
+                                  ({player.winRate ?? 0}% win rate · {player.completedMatches}{' '}
+                                  {player.completedMatches === 1 ? 'match' : 'matches'})
+                                </span>
+                                {player.currentStreak > 0 && (
+                                  <span className="block text-[10px] font-bold text-amber-700">
+                                    {player.currentStreak} win streak
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[#050505]/50">No completed matches</span>
+                            )}
                           </td>
 
                           {/* Badge */}
                           <td className="py-3.5 px-3 text-right">
-                            <span
-                              className={`inline-block rounded-full border border-[#050505] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${player.badgeColor}`}
-                            >
-                              {player.badge}
-                            </span>
+                            <PlayerBadgePill player={player} />
                           </td>
                         </tr>
                       )
@@ -911,14 +1082,16 @@ export function CodingGamesArena({
               <div className="md:hidden space-y-3 mt-4">
                 {filteredPlayers.map((player) => (
                   <div
-                    key={player.handle}
+                    key={player.playerId}
                     className="rounded-2xl border-[1.5px] border-[#050505] bg-white p-4 shadow-[2px_2px_0_#050505] space-y-2.5"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`grid h-7 w-7 place-items-center rounded-lg border border-[#050505] text-xs font-black ${
-                            player.rank === 1
+                          className={`grid h-7 px-2 place-items-center rounded-lg border border-[#050505] text-[10px] font-black shrink-0 ${
+                            !player.isRanked || player.rank === null
+                              ? 'bg-[#E9E7D8] text-[#050505]/70'
+                              : player.rank === 1
                               ? 'bg-[#F5F04A]'
                               : player.rank === 2
                               ? 'bg-neutral-200'
@@ -927,37 +1100,57 @@ export function CodingGamesArena({
                               : 'bg-[#E9E7D8]'
                           }`}
                         >
-                          #{player.rank}
+                          {player.isRanked && player.rank !== null ? `#${player.rank}` : 'Unranked'}
                         </span>
 
-                        <img
-                          src={player.avatarUrl}
-                          alt={player.name}
-                          className="h-8 w-8 rounded-full border border-[#050505] object-cover"
+                        <PlayerAvatar
+                          player={player}
+                          hasError={Boolean(avatarErrors[player.playerId])}
+                          onError={() =>
+                            setAvatarErrors((prev) => ({ ...prev, [player.playerId]: true }))
+                          }
+                          sizeClass="h-8 w-8"
+                          textSizeClass="text-[11px]"
                         />
 
-                        <div>
-                          <h4 className="text-xs font-black text-[#050505]">{player.name}</h4>
-                          <p className="text-[10px] font-mono text-[#050505]/60">{player.handle}</p>
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-black text-[#050505] truncate">
+                            {player.fullName}
+                          </h4>
+                          <p className="text-[10px] font-mono text-[#050505]/60 truncate">
+                            {player.username
+                              ? `@${player.username}`
+                              : `ID: ${player.playerId.slice(0, 8)}`}
+                          </p>
                         </div>
                       </div>
 
-                      <span
-                        className={`rounded-full border border-[#050505] px-2 py-0.5 text-[9px] font-black uppercase ${player.badgeColor}`}
-                      >
-                        {player.badge}
-                      </span>
+                      <PlayerBadgePill player={player} compact />
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-[#050505]/10 pt-2 text-xs">
-                      <span className="text-[11px] font-bold text-[#050505]/70 truncate max-w-[180px]">
-                        {player.university}
-                      </span>
-                      <div className="font-mono font-black text-xs text-[#050505]">
-                        {player.rating} Elo
+                      <div className="flex items-center justify-between border-t border-[#050505]/10 pt-2 text-xs gap-2">
+                        <span className="text-[11px] font-bold text-[#050505]/70 truncate max-w-[180px]">
+                          {player.university || 'University not specified'}
+                        </span>
+                        <div className="font-mono font-black text-xs text-[#050505] shrink-0">
+                          {player.isRanked && player.currentElo !== null
+                            ? `${player.currentElo} Elo`
+                            : 'Not rated'}
+                        </div>
+                      </div>
+
+                      <div className="text-[10px] text-[#050505]/65">
+                        {player.completedMatches > 0 ? (
+                          <span>
+                            {player.wins}W {player.losses}L
+                            {player.draws > 0 ? ` ${player.draws}D` : ''} · {player.winRate ?? 0}% win rate ·{' '}
+                            {player.completedMatches} {player.completedMatches === 1 ? 'match' : 'matches'}
+                          </span>
+                        ) : (
+                          <span>0 completed matches</span>
+                        )}
                       </div>
                     </div>
-                  </div>
                 ))}
               </div>
             </>
