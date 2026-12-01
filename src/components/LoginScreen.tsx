@@ -464,7 +464,7 @@ export function LoginScreen({
                   type="button"
                   onClick={handleSignOut}
                   disabled={isLoading}
-                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] transition-colors hover:bg-red-50 hover:text-red-700 active:translate-y-0"
+                  className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] transition-colors hover:bg-[#050505] hover:text-[#F5F04A] active:translate-y-0 disabled:opacity-55"
                 >
                   {isLoading ? (
                     <Loader2 size={14} className="animate-spin" />

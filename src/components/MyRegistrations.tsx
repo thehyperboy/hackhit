@@ -282,7 +282,7 @@ export function MyRegistrations({
               <button
                 type="button"
                 onClick={() => loadRegistrations()}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border-2 border-red-900 bg-red-900 px-5 text-xs font-bold uppercase tracking-wider text-white shadow-[2px_2px_0_#000] hover:bg-red-800 transition-colors"
+                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border-2 border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors"
               >
                 <RefreshCw size={13} />
                 <span>Retry Loading</span>

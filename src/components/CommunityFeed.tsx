@@ -30,6 +30,12 @@ import { PostCard } from './PostCard'
 import { CreatePostComposer } from './CreatePostComposer'
 import { StudentProfileModal } from './StudentProfileModal'
 import { TopNav } from './TopNav'
+import {
+  BTN_WHITE,
+  BTN_YELLOW,
+  FILTER_PILL_BLACK_ACTIVE,
+  FILTER_PILL_IDLE,
+} from '../lib/buttonStyles'
 
 interface CommunityFeedProps {
   session: Session | null
@@ -329,7 +335,7 @@ export function CommunityFeed({
                   type="button"
                   onClick={() => loadPosts(true)}
                   disabled={isRefreshing}
-                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-white px-3.5 text-xs font-bold text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#F5F04A] transition-all"
+                  className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border px-3.5 text-xs font-bold shadow-[2px_2px_0_#050505] transition-all ${BTN_WHITE}`}
                   title="Refresh posts"
                 >
                   <RefreshCw
@@ -343,7 +349,7 @@ export function CommunityFeed({
                   <button
                     type="button"
                     onClick={handleOpenMyProfile}
-                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-4 text-xs font-extrabold text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                    className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border px-4 text-xs font-extrabold shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                   >
                     <User size={13} />
                     <span>My Profile</span>
@@ -359,9 +365,7 @@ export function CommunityFeed({
                   type="button"
                   onClick={() => setActiveFilter('all')}
                   className={`cursor-pointer rounded-full border px-3.5 py-1 text-xs font-bold transition-all ${
-                    effectiveFilter === 'all'
-                      ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                      : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+                    effectiveFilter === 'all' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                   }`}
                 >
                   All Campus Posts ({posts.length})
@@ -372,9 +376,7 @@ export function CommunityFeed({
                     type="button"
                     onClick={() => setActiveFilter('mine')}
                     className={`cursor-pointer rounded-full border px-3.5 py-1 text-xs font-bold transition-all ${
-                      effectiveFilter === 'mine'
-                        ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                        : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+                      effectiveFilter === 'mine' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                     }`}
                   >
                     My Posts ({myPosts.length})
@@ -439,7 +441,7 @@ export function CommunityFeed({
                   <button
                     type="button"
                     onClick={() => setShowMigrationGuide(!showMigrationGuide)}
-                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#050505] bg-[#F5F04A] px-4 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-4 text-xs font-bold uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                   >
                     <span>{showMigrationGuide ? 'Hide Instructions' : 'View Migration Instructions'}</span>
                   </button>
@@ -448,7 +450,7 @@ export function CommunityFeed({
                     type="button"
                     onClick={() => loadPosts()}
                     disabled={isCheckingSchema}
-                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#050505] bg-white px-4 text-xs font-bold uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-neutral-100 disabled:opacity-60"
+                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-4 text-xs font-bold uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                   >
                     <RefreshCw size={12} className={isCheckingSchema ? 'animate-spin' : ''} />
                     <span>{isCheckingSchema ? 'Checking Backend...' : 'Check Again'}</span>
@@ -519,7 +521,7 @@ export function CommunityFeed({
                   type="button"
                   onClick={() => loadPosts()}
                   disabled={isCheckingSchema}
-                  className="mt-3 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border border-red-900 bg-white px-4 text-xs font-bold uppercase text-red-950 shadow hover:bg-neutral-100"
+                  className={`mt-3 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border px-4 text-xs font-bold uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                 >
                   <RefreshCw size={12} className={isCheckingSchema ? 'animate-spin' : ''} />
                   <span>Retry Connection</span>
@@ -552,7 +554,7 @@ export function CommunityFeed({
                   type="button"
                   onClick={() => loadPosts()}
                   disabled={isCheckingSchema}
-                  className="mt-3 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border border-amber-900 bg-white px-4 text-xs font-bold uppercase text-amber-950 shadow hover:bg-neutral-100"
+                  className={`mt-3 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border px-4 text-xs font-bold uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                 >
                   <RefreshCw size={12} className={isCheckingSchema ? 'animate-spin' : ''} />
                   <span>Recheck Credentials</span>
@@ -588,14 +590,14 @@ export function CommunityFeed({
               <button
                 type="button"
                 onClick={() => onNavigateToLogin('community')}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-extrabold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-extrabold uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
               >
                 Sign In <ArrowRight size={13} />
               </button>
               <button
                 type="button"
                 onClick={onNavigateToSignup}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-neutral-100"
+                className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-bold uppercase tracking-wider shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
               >
                 Create Account
               </button>
@@ -650,7 +652,7 @@ export function CommunityFeed({
                 <button
                   type="button"
                   onClick={() => loadPosts(false)}
-                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-extrabold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                  className={`inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-extrabold uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                 >
                   <RefreshCw size={13} />
                   <span>Retry Loading Feed</span>

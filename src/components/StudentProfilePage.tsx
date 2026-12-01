@@ -497,7 +497,7 @@ export function StudentProfilePage({
             <button
               type="button"
               onClick={() => loadProfile(true)}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border-2 border-red-900 bg-red-900 px-5 text-xs font-bold uppercase tracking-wider text-white shadow-[2px_2px_0_#000] hover:bg-red-800 transition-colors"
+              className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border-2 border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors"
             >
               <RefreshCw size={13} />
               <span>Retry</span>
@@ -622,7 +622,7 @@ export function StudentProfilePage({
                             <button
                               type="button"
                               onClick={handleRemoveAvatar}
-                              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-red-300 bg-red-50 px-3 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors"
+                              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#050505] bg-white px-3 text-xs font-bold text-[#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors"
                             >
                               <Trash2 size={12} />
                               <span>Remove</span>

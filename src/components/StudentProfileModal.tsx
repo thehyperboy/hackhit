@@ -509,7 +509,7 @@ export function StudentProfileModal({
                             <button
                               type="button"
                               onClick={handleRemoveAvatar}
-                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-red-600 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 transition-all"
+                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#050505] bg-white px-3 py-1.5 text-xs font-bold text-[#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-all"
                               title="Remove profile photo"
                             >
                               <Trash2 size={12} />

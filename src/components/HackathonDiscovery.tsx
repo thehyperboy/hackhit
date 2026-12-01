@@ -33,6 +33,13 @@ import {
 
 import { TopNav } from './TopNav'
 import {
+  BTN_WHITE,
+  BTN_YELLOW,
+  FILTER_PILL_BLACK_ACTIVE,
+  FILTER_PILL_IDLE,
+  FILTER_PILL_YELLOW_ACTIVE,
+} from '../lib/buttonStyles'
+import {
   fetchHackathons,
   formatEventDates,
   formatDeadlineCountdown,
@@ -519,9 +526,7 @@ export function HackathonDiscovery({
                   aria-selected={activeTab === 'all'}
                   onClick={() => setActiveTab('all')}
                   className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-black uppercase tracking-wider transition-all ${
-                    activeTab === 'all'
-                      ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                      : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/25'
+                    activeTab === 'all' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                   }`}
                 >
                   <Sparkles size={13} />
@@ -542,9 +547,7 @@ export function HackathonDiscovery({
                   aria-selected={activeTab === 'hackathons'}
                   onClick={() => setActiveTab('hackathons')}
                   className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-black uppercase tracking-wider transition-all ${
-                    activeTab === 'hackathons'
-                      ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                      : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/25'
+                    activeTab === 'hackathons' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                   }`}
                 >
                   <Laptop size={13} />
@@ -565,9 +568,7 @@ export function HackathonDiscovery({
                   aria-selected={activeTab === 'users'}
                   onClick={() => setActiveTab('users')}
                   className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-black uppercase tracking-wider transition-all ${
-                    activeTab === 'users'
-                      ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                      : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/25'
+                    activeTab === 'users' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                   }`}
                 >
                   <Users size={13} />
@@ -588,9 +589,7 @@ export function HackathonDiscovery({
                   aria-selected={activeTab === 'universities'}
                   onClick={() => setActiveTab('universities')}
                   className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-black uppercase tracking-wider transition-all ${
-                    activeTab === 'universities'
-                      ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                      : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/25'
+                    activeTab === 'universities' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                   }`}
                 >
                   <Building2 size={13} />
@@ -610,7 +609,7 @@ export function HackathonDiscovery({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-red-700 bg-red-50 px-3 py-1 text-xs font-bold text-red-800 shadow-[1.5px_1.5px_0_#050505] hover:bg-red-100 transition-all ml-auto"
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold shadow-[1.5px_1.5px_0_#050505] transition-all ml-auto ${BTN_WHITE}`}
                   title="Clear all search filters"
                 >
                   <RotateCcw size={11} />
@@ -633,9 +632,7 @@ export function HackathonDiscovery({
                       type="button"
                       onClick={() => handleCategoryChange(cat)}
                       className={`cursor-pointer rounded-full border px-3 py-0.5 text-xs font-bold transition-all ${
-                        selectedCategory === cat
-                          ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[1.5px_1.5px_0_#050505]'
-                          : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+                        selectedCategory === cat ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                       }`}
                     >
                       {cat}
@@ -655,9 +652,7 @@ export function HackathonDiscovery({
                         type="button"
                         onClick={() => handleModeChange(m.value)}
                         className={`cursor-pointer rounded-full border px-3 py-0.5 text-xs font-bold transition-all ${
-                          selectedMode === m.value
-                            ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[1.5px_1.5px_0_#050505]'
-                            : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+                          selectedMode === m.value ? FILTER_PILL_YELLOW_ACTIVE : FILTER_PILL_IDLE
                         }`}
                       >
                         {m.label}
@@ -693,9 +688,7 @@ export function HackathonDiscovery({
                     type="button"
                     onClick={() => setSelectedSkill(sk)}
                     className={`cursor-pointer rounded-full border px-3 py-0.5 text-xs font-bold transition-all ${
-                      selectedSkill === sk
-                        ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[1.5px_1.5px_0_#050505]'
-                        : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+                      selectedSkill === sk ? FILTER_PILL_YELLOW_ACTIVE : FILTER_PILL_IDLE
                     }`}
                   >
                     {sk}
@@ -713,7 +706,7 @@ export function HackathonDiscovery({
             <button
               type="button"
               onClick={handleRefreshAll}
-              className="rounded-lg bg-red-700 px-3 py-1 text-white hover:bg-red-800 transition-colors cursor-pointer shrink-0"
+              className={`rounded-full border px-3.5 py-1 font-black uppercase shadow-[1.5px_1.5px_0_#050505] transition-colors cursor-pointer shrink-0 ${BTN_YELLOW}`}
             >
               Retry
             </button>
@@ -1077,7 +1070,7 @@ function HackathonCardItem({
               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
           ) : (
-            <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#E9E7D8] to-[#F5F04A]/40 p-4 text-center">
+            <div className="grid h-full w-full place-items-center bg-[#E9E7D8] p-4 text-center">
               <Laptop size={36} className="text-[#050505]/50" />
             </div>
           )}
@@ -1170,7 +1163,7 @@ function HackathonCardItem({
         <button
           type="button"
           onClick={onSelect}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#050505] bg-[#F5F04A] px-3.5 py-1 text-xs font-extrabold uppercase text-[#050505] shadow-[1.5px_1.5px_0_#050505] hover:bg-white transition-all"
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3.5 py-1 text-xs font-extrabold uppercase shadow-[1.5px_1.5px_0_#050505] transition-all ${BTN_YELLOW}`}
         >
           <span>Details</span>
           <ArrowRight size={11} />
@@ -1360,7 +1353,7 @@ function UniversityCardItem({
         <button
           type="button"
           onClick={onSearchStudents}
-          className="flex-1 inline-flex justify-center items-center gap-1 rounded-full border border-[#050505] bg-white py-1.5 text-[10px] font-black uppercase text-[#050505] shadow-[1.5px_1.5px_0_#050505] hover:bg-[#F5F04A] transition-all cursor-pointer"
+          className={`flex-1 inline-flex justify-center items-center gap-1 rounded-full border py-1.5 text-[10px] font-black uppercase shadow-[1.5px_1.5px_0_#050505] transition-all cursor-pointer ${BTN_WHITE}`}
         >
           <Users size={11} />
           <span>Students</span>
@@ -1369,7 +1362,7 @@ function UniversityCardItem({
         <button
           type="button"
           onClick={onSearchHackathons}
-          className="flex-1 inline-flex justify-center items-center gap-1 rounded-full border border-[#050505] bg-[#F5F04A] py-1.5 text-[10px] font-black uppercase text-[#050505] shadow-[1.5px_1.5px_0_#050505] hover:bg-white transition-all cursor-pointer"
+          className={`flex-1 inline-flex justify-center items-center gap-1 rounded-full border py-1.5 text-[10px] font-black uppercase shadow-[1.5px_1.5px_0_#050505] transition-all cursor-pointer ${BTN_YELLOW}`}
         >
           <Laptop size={11} />
           <span>Events</span>

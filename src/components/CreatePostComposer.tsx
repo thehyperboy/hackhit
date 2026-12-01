@@ -198,7 +198,7 @@ export function CreatePostComposer({
             <button
               type="button"
               onClick={handleRemoveImage}
-              className="absolute -top-2 -right-2 grid h-6 w-6 place-items-center rounded-full border border-[#050505] bg-white text-[#050505] shadow hover:bg-red-50 hover:text-red-700 cursor-pointer"
+              className="absolute -top-2 -right-2 grid h-6 w-6 place-items-center rounded-full border border-[#050505] bg-white text-[#050505] shadow hover:bg-[#050505] hover:text-[#F5F04A] cursor-pointer transition-colors"
               title="Remove image"
             >
               <X size={13} />
@@ -248,7 +248,7 @@ export function CreatePostComposer({
           <button
             type="submit"
             disabled={!content.trim() || isSubmitting}
-            className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-5 text-xs font-extrabold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
+            className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-5 text-xs font-extrabold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] hover:-translate-y-0.5 transition-all disabled:opacity-55 disabled:hover:bg-[#F5F04A] disabled:hover:text-[#050505] disabled:cursor-not-allowed"
           >
             {isSubmitting ? (
               <>

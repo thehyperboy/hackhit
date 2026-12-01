@@ -538,7 +538,7 @@ export function OrganizerDashboard({
               className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border-[2px] px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-all ${
                 activeTab === 'dashboard'
                   ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]'
-                  : 'border-[#050505]/20 bg-stone-50 text-[#050505]/70 hover:border-[#050505] hover:text-[#050505]'
+                  : 'border-[#050505] bg-white text-[#050505] hover:bg-[#E9E7D8]'
               }`}
             >
               <LayoutDashboard size={14} />
@@ -552,7 +552,7 @@ export function OrganizerDashboard({
               className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border-[2px] px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-all ${
                 activeTab === 'my-events'
                   ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]'
-                  : 'border-[#050505]/20 bg-stone-50 text-[#050505]/70 hover:border-[#050505] hover:text-[#050505]'
+                  : 'border-[#050505] bg-white text-[#050505] hover:bg-[#E9E7D8]'
               }`}
             >
               <CalendarDays size={14} />
@@ -566,7 +566,7 @@ export function OrganizerDashboard({
               className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border-[2px] px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-all ${
                 activeTab === 'create-event'
                   ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]'
-                  : 'border-[#050505]/20 bg-stone-50 text-[#050505]/70 hover:border-[#050505] hover:text-[#050505]'
+                  : 'border-[#050505] bg-white text-[#050505] hover:bg-[#E9E7D8]'
               }`}
             >
               <PlusCircle size={14} />
@@ -580,7 +580,7 @@ export function OrganizerDashboard({
               className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border-[2px] px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-all ${
                 activeTab === 'registrations'
                   ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]'
-                  : 'border-[#050505]/20 bg-stone-50 text-[#050505]/70 hover:border-[#050505] hover:text-[#050505]'
+                  : 'border-[#050505] bg-white text-[#050505] hover:bg-[#E9E7D8]'
               }`}
             >
               <ClipboardList size={14} />
@@ -594,7 +594,7 @@ export function OrganizerDashboard({
               className={`cursor-pointer inline-flex items-center gap-2 rounded-xl border-[2px] px-3.5 py-2 text-xs font-black uppercase tracking-wider transition-all ${
                 activeTab === 'updates'
                   ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]'
-                  : 'border-[#050505]/20 bg-stone-50 text-[#050505]/70 hover:border-[#050505] hover:text-[#050505]'
+                  : 'border-[#050505] bg-white text-[#050505] hover:bg-[#E9E7D8]'
               }`}
             >
               <Megaphone size={14} />
@@ -627,7 +627,7 @@ export function OrganizerDashboard({
             <button
               type="button"
               onClick={loadDashboardData}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full border-2 border-red-900 bg-red-900 px-5 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-[2px_2px_0_#000] hover:bg-red-800 transition-colors"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-full border-2 border-[#050505] bg-[#F5F04A] px-5 py-2 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors"
             >
               <RefreshCw size={12} />
               <span>Retry Query</span>

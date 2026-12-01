@@ -34,6 +34,14 @@ import {
 
 import { TopNav } from './TopNav'
 import {
+  BTN_IVORY,
+  BTN_WHITE,
+  BTN_YELLOW,
+  FILTER_PILL_BLACK_ACTIVE,
+  FILTER_PILL_IDLE,
+  FILTER_PILL_YELLOW_ACTIVE,
+} from '../lib/buttonStyles'
+import {
   formatEventDates,
   formatDeadlineCountdown,
   REAL_WORLD_HACKATHONS,
@@ -222,7 +230,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={onNavigateToHackathons}
-                className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#050505] hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#050505] transition-all"
+                className={`inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[2px] px-5 text-xs font-black uppercase tracking-wider shadow-[3px_3px_0_#050505] hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#050505] transition-all ${BTN_YELLOW}`}
               >
                 <Swords size={15} />
                 <span>Play Coding Games</span>
@@ -326,7 +334,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={onNavigateToHackathons}
-                className="inline-flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#fff] hover:-translate-y-0.5 transition-transform"
+                className={`inline-flex min-h-[46px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] px-6 text-xs font-black uppercase tracking-wider shadow-[3px_3px_0_#fff] hover:border-[#F5F04A] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
               >
                 <Zap size={15} />
                 <span>Enter Arena & Play</span>
@@ -338,7 +346,7 @@ export function HomePage({
                   window.location.hash = '#hackathons'
                   onNavigateToHackathons()
                 }}
-                className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/30 bg-transparent px-5 text-xs font-bold uppercase text-[#E9E7D8] hover:bg-white/10 transition-colors"
+                className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#F5F04A] bg-[#050505] px-5 text-xs font-bold uppercase text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] transition-colors"
               >
                 <Trophy size={13} />
                 <span>View Collegiate Leaderboard</span>
@@ -421,9 +429,7 @@ export function HomePage({
                     type="button"
                     onClick={() => setSelectedCategory(cat)}
                     className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-bold transition-all ${
-                      selectedCategory === cat
-                        ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                        : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/40'
+                      selectedCategory === cat ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                     }`}
                   >
                     {cat}
@@ -444,9 +450,7 @@ export function HomePage({
                       type="button"
                       onClick={() => setSelectedMode(m.value)}
                       className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-bold transition-all ${
-                        selectedMode === m.value
-                          ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[1.5px_1.5px_0_#050505]'
-                          : 'border-[#050505]/30 bg-white text-[#050505]/80 hover:border-[#050505]'
+                        selectedMode === m.value ? FILTER_PILL_YELLOW_ACTIVE : FILTER_PILL_IDLE
                       }`}
                     >
                       {m.label}
@@ -473,7 +477,7 @@ export function HomePage({
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="inline-flex items-center gap-1 rounded-full border border-[#050505]/40 bg-white px-2.5 py-1 text-xs font-bold text-[#050505] hover:bg-neutral-100 cursor-pointer"
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold cursor-pointer transition-colors ${BTN_WHITE}`}
                   >
                     <RotateCcw size={11} />
                     Reset
@@ -508,7 +512,7 @@ export function HomePage({
                     <button
                       type="button"
                       onClick={onNavigateToOrganizer}
-                      className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                      className={`inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-black uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                     >
                       <Sparkles size={14} />
                       <span>Host a Campus Hackathon</span>
@@ -518,7 +522,7 @@ export function HomePage({
                   <button
                     type="button"
                     onClick={onNavigateToHackathons}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-neutral-100 transition-colors"
+                    className={`inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-bold uppercase tracking-wider shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                   >
                     <Swords size={14} />
                     <span>Play Coding Games & View Rankings</span>
@@ -527,7 +531,7 @@ export function HomePage({
                   <button
                     type="button"
                     onClick={onNavigateToCommunity}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#E9E7D8] px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-white transition-colors"
+                    className={`inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-bold uppercase tracking-wider shadow-[2px_2px_0_#050505] transition-colors ${BTN_IVORY}`}
                   >
                     <Users size={14} />
                     <span>Find Teammates on Feed</span>
@@ -549,7 +553,7 @@ export function HomePage({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#050505] bg-[#F5F04A] px-4 py-2 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform cursor-pointer"
+                  className={`mt-4 inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-black uppercase shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all cursor-pointer ${BTN_YELLOW}`}
                 >
                   <RotateCcw size={13} />
                   Clear Filters & Show All
@@ -677,7 +681,7 @@ export function HomePage({
                           <button
                             type="button"
                             onClick={() => onNavigateToHackathonRegister(h.id)}
-                            className="flex-1 inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-3 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#050505] active:translate-y-0 transition-all"
+                            className={`flex-1 inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] px-3 text-xs font-black uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#050505] active:translate-y-0 transition-all ${BTN_YELLOW}`}
                           >
                             Register Now <ArrowRight size={13} />
                           </button>
@@ -685,7 +689,7 @@ export function HomePage({
                           <button
                             type="button"
                             onClick={() => onNavigateToHackathonDetails(h.id)}
-                            className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full border-[1.5px] border-[#050505] bg-white px-3.5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-neutral-100 transition-colors"
+                            className={`inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1 rounded-full border-[1.5px] px-3.5 text-xs font-bold uppercase tracking-wider shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                           >
                             Details
                           </button>
@@ -725,7 +729,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={onNavigateToCommunity}
-                className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#fff] hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#fff] transition-all"
+                className={`inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[2px] px-6 text-xs font-black uppercase tracking-wider shadow-[3px_3px_0_#fff] hover:border-[#F5F04A] hover:-translate-y-0.5 hover:shadow-[4px_4px_0_#fff] transition-all ${BTN_YELLOW}`}
               >
                 Go to Community Feed <ArrowRight size={14} />
               </button>
@@ -733,7 +737,7 @@ export function HomePage({
               <button
                 type="button"
                 onClick={onNavigateToSignup}
-                className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[1.5px] border-[#E9E7D8] bg-transparent px-6 text-xs font-bold uppercase tracking-wider text-[#E9E7D8] hover:bg-white/10 transition-colors"
+                className={`inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-[1.5px] px-6 text-xs font-bold uppercase tracking-wider transition-colors ${BTN_IVORY}`}
               >
                 Join Student Network
               </button>

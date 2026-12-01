@@ -320,7 +320,7 @@ export function HackathonDetails({
                     type="button"
                     onClick={() => loadDetails(true)}
                     disabled={isRefreshing}
-                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-red-800 bg-white px-5 text-xs font-bold uppercase text-red-900 shadow-[2px_2px_0_#050505] hover:bg-red-100 disabled:opacity-60"
+                    className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors disabled:opacity-55"
                   >
                     <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
                     <span>{isRefreshing ? 'Retrying...' : 'Retry'}</span>
@@ -352,7 +352,7 @@ export function HackathonDetails({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="grid h-full w-full place-items-center bg-gradient-to-br from-[#E9E7D8] to-[#F5F04A]/40 p-4 text-center">
+                  <div className="grid h-full w-full place-items-center bg-[#E9E7D8] p-4 text-center">
                     <Laptop size={48} className="text-[#050505]/40" />
                   </div>
                 )}
@@ -419,7 +419,7 @@ export function HackathonDetails({
                     <div
                       className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#050505] ${
                         countdown.isClosingSoon
-                          ? 'bg-red-500 text-white'
+                          ? 'bg-[#050505] text-[#F5F04A]'
                           : 'bg-white text-[#050505]'
                       }`}
                     >
@@ -497,7 +497,7 @@ export function HackathonDetails({
                         type="button"
                         disabled
                         aria-disabled="true"
-                        className="inline-flex min-h-[44px] cursor-not-allowed items-center justify-center gap-2 rounded-full border border-[#050505]/30 bg-gray-200 px-6 text-xs font-bold uppercase tracking-wider text-gray-500"
+                        className="inline-flex min-h-[44px] cursor-not-allowed items-center justify-center gap-2 rounded-full border border-[#050505]/50 bg-[#E9E7D8] px-6 text-xs font-bold uppercase tracking-wider text-[#050505]/60"
                       >
                         <span>Registration Closed</span>
                       </button>
@@ -505,7 +505,7 @@ export function HackathonDetails({
                       <button
                         type="button"
                         onClick={() => onNavigateToRegister(hackathon.id)}
-                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#050505] hover:bg-white hover:-translate-y-0.5 transition-all text-center"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] hover:-translate-y-0.5 transition-all text-center"
                       >
                         <span>Register on HackhIt</span>
                         <ArrowRight size={14} />

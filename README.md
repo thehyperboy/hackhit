@@ -1,93 +1,61 @@
-# HackhIt ⚡
+# HackhIt
 
-> **Collegiate Hackathon Discovery, Coding Games Arena & Campus Community Platform**
+**The Campus Innovation, Competitive Coding & Hackathon Platform**
 
-HackhIt is a modern, neo-brutalist web application designed for university students, campus organizers, and competitive developers. Discover verified campus hackathons, compete in live browser-based coding battle games, climb the collegiate leaderboard, and recruit teammates across universities.
-
----
-
-## 🌟 Key Features
-
-### 1. 🔍 Campus Hackathons Discovery (`#explore`)
-- **Real-World Architecture**: 100% genuine hackathons created by university organizers.
-- **Search & Filter**: Search by title, organizer, city, or tech domain (AI/ML, Web, Blockchain, Data Science).
-- **Mode Filters**: Filter by Online, Offline, or Hybrid events.
-- **Direct Registration**: Clean registration modal with individual and team formation workflows.
-
-### 2. ⚔️ Coding Games Arena & Collegiate Leaderboard (`#hackathons`)
-- **6 Battle Arenas**:
-  - *Speed Syntax Racer* (Speed & Accuracy)
-  - *Bug Hunter Blitz* (Concurrency & Logic Debugging)
-  - *1v1 Algorithm Duel* (Optimal Time/Space Complexity)
-  - *SQL Detective* (Database Queries & Analytics)
-  - *CSS Battle Arena* (Pixel-matching UI Layouts)
-  - *Terminal Typer* (Bash & Systems Automation)
-- **Live In-Browser Quick Sprint**: Playable rapid coding challenge directly in the browser with real-time score and XP feedback.
-- **Collegiate Leaderboard**: Verified student rankings with Elo ratings, win rates, and university tags.
-
-### 3. 👥 Campus Community Feed (`#community`)
-- **Teammate Finder**: Post hackathon ideas, request collaborators (frontend, backend, AI/ML, designers), and assemble teams.
-- **Engagement**: Like, comment, and inspect collaborator profiles directly.
-
-### 4. 🎓 Student Profile & Organizer Dashboard
-- **Student Profile (`#profile`)**: Showcase technical skills, campus affiliation, bio, social links, and registered events.
-- **Organizer Dashboard (`#organizer`)**: Campus clubs and departments can create, publish, and manage verified hackathons.
-
-### 5. 📱 Mobile-First Responsive Design
-- Ergonomic sticky bottom navigation bar with 5 thumb-friendly quick actions (Home, Explore, Arena, Community, Profile).
-- Touch-optimized card layouts, accessible contrast, and zero horizontal scrolling issues.
+HackhIt connects university students, campus developer communities, and event organizers in one unified web platform. Students discover verified hackathons, form project teams, showcase their technical profiles, and compete on a real-data collegiate coding leaderboard—while universities and organizers publish and manage official campus competitions.
 
 ---
 
-## 🛠️ Tech Stack
+## Executive Overview
 
-- **Frontend**: React 19, TypeScript, Vite
-- **Styling**: Tailwind CSS v4, Lucide React Icons
-- **Backend**: Supabase (PostgreSQL, Supabase Auth, Row-Level Security)
-- **Tooling**: Oxlint, TypeScript Compiler (`tsc`)
+HackhIt is built to replace fragmented campus event spreadsheets, informal chat groups, and unverified competition trackers with a single, structured collegiate ecosystem:
 
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js (v18+ recommended)
-- npm or pnpm
-
-### Installation
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/thehyperboy/hackhit.git
-   cd hackhit
-   ```
-
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-
-3. **Configure Environment Variables**:
-   Create a `.env.local` file in the project root:
-   ```env
-   VITE_SUPABASE_URL=https://your-project.supabase.co
-   VITE_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
-   ```
-   *(Refer to `.env.example` for reference)*
-
-4. **Run Development Server**:
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:5173](http://localhost:5173) in your browser.
-
-5. **Production Build**:
-   ```bash
-   npm run build
-   ```
+- **For Students:** Discover verified hackathons, register solo or as a team, find skilled teammates across campuses, and build a verified competitive coding and hackathon portfolio.
+- **For Universities & Organizers:** Launch official event pages, manage participant and team registrations, and reach verified collegiate talent across institutions.
+- **For Engineering & Talent Leaders:** Gain clear visibility into student builders, active campus communities, and verified competitive participation without fabricated rankings or placeholder metrics.
 
 ---
 
-## 📄 License
+## Core Platform Capabilities
 
-MIT © [KOUSHIK AILA](https://github.com/thehyperboy)
+### 1. Hackathon Discovery & Registration
+- **Curated & Official Events:** Browse upcoming collegiate and national hackathons across AI/ML, Web Development, Blockchain, Data Science, and Open Innovation.
+- **Smart Filtering:** Filter events by domain, participation mode (Online, Offline, Hybrid), location, and upcoming registration deadlines.
+- **Streamlined Registration:** Register individually or as a team with eligibility confirmation, rules acknowledgment, and a personal **My Registrations** tracker.
+
+### 2. Coding Games Arena & Campus Leaderboard
+- **Competitive Coding Modes:** Practice and compete across six skill tracks—*Speed Syntax Racer*, *Bug Hunter Blitz*, *1v1 Algorithm Duel*, *SQL Detective*, *CSS Battle Arena*, and *Terminal Typer*—plus an interactive in-browser *Quick Sprint* challenge.
+- **Genuine Campus Leaderboard:** Displays verified student profiles, university affiliations, and match-backed rankings with campus-specific filtering (e.g., *All Campuses*, *Malla Reddy University*, *Top 3 Champions*) and instant search.
+- **Data Integrity:** Students without completed competitive matches are transparently listed as *Unranked* rather than assigned synthetic scores or artificial badges.
+
+### 3. Campus Community & Teammate Finder
+- **Collaboration Feed:** Share hackathon ideas, project pitches, and teammate requests with campus peers.
+- **Peer Engagement:** Support posts with likes, discuss ideas through threaded comments, and inspect collaborator skill profiles directly.
+
+### 4. Student Profiles & University Portal
+- **Student Developer Profiles:** Highlight academic institution, bio, technical skills, interests, uploaded profile photo (with built-in 1:1 image cropping), community activity, and event registrations.
+- **Institutional Role Separation:** Dedicated student and university sign-up flows ensure campus event management tools are separated from general student accounts.
+
+### 5. Responsive Cross-Device Experience
+- **Desktop & Mobile Ready:** Engineered with a clean, high-contrast editorial interface and thumb-friendly mobile navigation so students can explore events, collaborate, and track standings from any device.
+
+---
+
+## Security & Data Integrity Principles
+
+- **Verified User Accounts:** Supports email/password, Google sign-in, and phone verification with role separation between student accounts and institutional organizers.
+- **Strict Access Control:** Protected user and registration data is isolated per account and organization, ensuring private user details are never exposed publicly.
+- **Authentic Metrics Only:** Public leaderboards and event listings reflect genuine user profiles and verified records—never fabricated users, placeholder ratings, or inflated engagement counts.
+
+---
+
+## Platform Architecture Overview
+
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS
+- **Backend & Authentication:** Managed cloud authentication, relational persistence, media storage, and row-level access policies
+
+---
+
+## License
+
+MIT © [Koushik Aila](https://github.com/thehyperboy)

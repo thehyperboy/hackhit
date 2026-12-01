@@ -631,7 +631,7 @@ export function HackathonRegistration({
               <button
                 type="button"
                 onClick={() => setShowFormAnyway(true)}
-                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-[#050505]/40 bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505]/80 hover:bg-[#E9E7D8] transition-all"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] hover:bg-[#F5F04A] transition-all"
               >
                 <span>View Form Entries</span>
               </button>
@@ -1052,7 +1052,7 @@ export function HackathonRegistration({
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveTeammate(idx)}
-                                  className="text-[#050505]/50 hover:text-red-600 p-1 cursor-pointer transition-colors"
+                                  className="rounded-lg text-[#050505]/70 hover:bg-[#050505] hover:text-[#F5F04A] p-1 cursor-pointer transition-colors"
                                   title="Remove teammate"
                                   aria-label={`Remove teammate ${idx + 1}`}
                                 >

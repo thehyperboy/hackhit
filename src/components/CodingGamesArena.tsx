@@ -36,6 +36,13 @@ import {
 
 import { TopNav } from './TopNav'
 import {
+  BTN_BLACK,
+  BTN_WHITE,
+  BTN_YELLOW,
+  FILTER_PILL_BLACK_ACTIVE,
+  FILTER_PILL_IDLE,
+} from '../lib/buttonStyles'
+import {
   fetchCampusLeaderboard,
   filterLeaderboardEntries,
   resolveBadgeStyle,
@@ -480,7 +487,7 @@ export function CodingGamesArena({
               <button
                 type="button"
                 onClick={handleStartSprint}
-                className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#050505] hover:-translate-y-0.5 transition-transform shrink-0"
+                className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-full border-[2px] px-6 text-xs font-black uppercase tracking-wider shadow-[3px_3px_0_#050505] hover:-translate-y-0.5 transition-all shrink-0 ${BTN_YELLOW}`}
               >
                 <Play size={14} />
                 <span>Start Rapid Sprint</span>
@@ -563,7 +570,7 @@ export function CodingGamesArena({
                     type="button"
                     disabled={selectedAnswer === null}
                     onClick={handleSubmitAnswer}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] disabled:opacity-50"
+                    className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] px-5 text-xs font-black uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_YELLOW}`}
                   >
                     Submit Answer
                   </button>
@@ -571,7 +578,7 @@ export function CodingGamesArena({
                   <button
                     type="button"
                     onClick={handleNextQuestion}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-[#050505] px-6 text-xs font-black uppercase text-[#E9E7D8] shadow-[2px_2px_0_#050505]"
+                    className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] px-6 text-xs font-black uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_BLACK}`}
                   >
                     {sprintIndex + 1 < SPRINT_QUESTIONS.length ? 'Next Question →' : 'See Results →'}
                   </button>
@@ -599,14 +606,14 @@ export function CodingGamesArena({
                 <button
                   type="button"
                   onClick={handleStartSprint}
-                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505]"
+                  className={`inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-5 text-xs font-black uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_YELLOW}`}
                 >
                   <RotateCcw size={13} /> Play Again
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsSprintActive(false)}
-                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-white px-5 text-xs font-bold uppercase text-[#050505] shadow-[2px_2px_0_#050505]"
+                  className={`inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-5 text-xs font-bold uppercase shadow-[2px_2px_0_#050505] transition-colors ${BTN_WHITE}`}
                 >
                   Close Sprint
                 </button>
@@ -710,7 +717,7 @@ export function CodingGamesArena({
                         if (el) el.scrollIntoView({ behavior: 'smooth' })
                         handleStartSprint()
                       }}
-                      className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-4 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                      className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-4 text-xs font-black uppercase tracking-wider shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                     >
                       <Play size={11} /> Play Game
                     </button>
@@ -766,9 +773,7 @@ export function CodingGamesArena({
                 type="button"
                 onClick={() => setLeaderboardFilter('all')}
                 className={`cursor-pointer rounded-full border px-3.5 py-1 text-xs font-bold transition-all ${
-                  leaderboardFilter === 'all'
-                    ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                    : 'border-[#050505]/30 bg-white text-[#050505] hover:bg-[#F5F04A]/30'
+                  leaderboardFilter === 'all' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                 }`}
               >
                 All Campuses
@@ -778,9 +783,7 @@ export function CodingGamesArena({
                 type="button"
                 onClick={() => setLeaderboardFilter('mru')}
                 className={`cursor-pointer rounded-full border px-3.5 py-1 text-xs font-bold transition-all ${
-                  leaderboardFilter === 'mru'
-                    ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                    : 'border-[#050505]/30 bg-white text-[#050505] hover:bg-[#F5F04A]/30'
+                  leaderboardFilter === 'mru' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                 }`}
               >
                 Malla Reddy University
@@ -790,9 +793,7 @@ export function CodingGamesArena({
                 type="button"
                 onClick={() => setLeaderboardFilter('top')}
                 className={`cursor-pointer rounded-full border px-3.5 py-1 text-xs font-bold transition-all ${
-                  leaderboardFilter === 'top'
-                    ? 'border-[#050505] bg-[#050505] text-[#E9E7D8] shadow-[2px_2px_0_#050505]'
-                    : 'border-[#050505]/30 bg-white text-[#050505] hover:bg-[#F5F04A]/30'
+                  leaderboardFilter === 'top' ? FILTER_PILL_BLACK_ACTIVE : FILTER_PILL_IDLE
                 }`}
               >
                 Top 3 Champions
@@ -803,7 +804,7 @@ export function CodingGamesArena({
                 onClick={() => void loadLeaderboard({ isManualRefresh: true })}
                 disabled={isLoadingLeaderboard || isRefreshingLeaderboard}
                 aria-label="Refresh leaderboard"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#050505]/30 bg-white px-3 py-1 text-xs font-bold text-[#050505] hover:bg-[#E9E7D8] disabled:opacity-50"
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-bold transition-colors ${BTN_WHITE}`}
               >
                 <RefreshCw size={12} className={isRefreshingLeaderboard ? 'animate-spin' : ''} />
                 <span>Refresh</span>
@@ -855,7 +856,7 @@ export function CodingGamesArena({
                 <button
                   type="button"
                   onClick={() => void loadLeaderboard()}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                  className={`inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-black uppercase shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                 >
                   <RefreshCw size={12} />
                   <span>Retry</span>
@@ -891,7 +892,7 @@ export function CodingGamesArena({
                 <button
                   type="button"
                   onClick={() => setLeaderboardFilter('all')}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                  className={`inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-black uppercase shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                 >
                   <span>View Registered Players ({totalRegisteredCount})</span>
                 </button>
@@ -916,7 +917,7 @@ export function CodingGamesArena({
                     setLeaderboardFilter('all')
                     setSearchQuery('')
                   }}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#050505] bg-[#F5F04A] px-5 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-transform"
+                  className={`inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border px-5 text-xs font-black uppercase shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all ${BTN_YELLOW}`}
                 >
                   <RotateCcw size={12} />
                   <span>Reset Filters</span>
@@ -1173,7 +1174,7 @@ export function CodingGamesArena({
           <button
             type="button"
             onClick={onNavigateToExplore}
-            className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase text-[#050505] shadow-[2px_2px_0_#050505] shrink-0"
+            className={`inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] px-6 text-xs font-black uppercase shadow-[2px_2px_0_#050505] shrink-0 transition-colors ${BTN_YELLOW}`}
           >
             Explore Hackathons →
           </button>

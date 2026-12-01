@@ -295,20 +295,20 @@ export function PostCard({
         {isAuthor && (
           <div className="relative">
             {showDeleteConfirm ? (
-              <div className="flex items-center gap-1.5 rounded-full border border-red-600 bg-red-50 p-1 text-[11px] font-bold text-red-950">
+              <div className="flex items-center gap-1.5 rounded-full border border-[#050505] bg-[#E9E7D8] p-1 text-[11px] font-bold text-[#050505]">
                 <span className="pl-2 pr-1">Delete post?</span>
                 <button
                   type="button"
                   onClick={handleDeletePost}
                   disabled={isDeleting}
-                  className="rounded-full bg-red-600 px-2 py-0.5 text-white hover:bg-red-700 cursor-pointer disabled:opacity-60"
+                  className="rounded-full border border-[#050505] bg-[#050505] px-2.5 py-0.5 text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] cursor-pointer disabled:opacity-55 transition-colors"
                 >
                   {isDeleting ? <Loader2 size={12} className="animate-spin" /> : 'Yes'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowDeleteConfirm(false)}
-                  className="rounded-full bg-white px-2 py-0.5 text-[#050505] border border-[#050505]/30 hover:bg-neutral-100 cursor-pointer"
+                  className="rounded-full bg-white px-2.5 py-0.5 text-[#050505] border border-[#050505] hover:bg-[#F5F04A] cursor-pointer transition-colors"
                 >
                   No
                 </button>
@@ -317,7 +317,7 @@ export function PostCard({
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(true)}
-                className="grid h-8 w-8 place-items-center rounded-full border border-transparent text-[#050505]/60 hover:border-[#050505] hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+                className="grid h-8 w-8 place-items-center rounded-full border border-transparent text-[#050505]/70 hover:border-[#050505] hover:bg-[#F5F04A] hover:text-[#050505] transition-colors cursor-pointer"
                 title="Delete this post"
                 aria-label="Delete this post"
               >
@@ -367,11 +367,11 @@ export function PostCard({
           type="button"
           onClick={handleLikeToggle}
           disabled={isLiking}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border border-[#050505] px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
             hasLiked
-              ? 'border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[2px_2px_0_#050505]'
-              : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505] hover:bg-[#F5F04A]/30'
-          } ${isLiking ? 'opacity-70' : ''}`}
+              ? 'bg-[#F5F04A] text-[#050505] shadow-[2px_2px_0_#050505]'
+              : 'bg-white text-[#050505] hover:bg-[#F5F04A]'
+          } ${isLiking ? 'opacity-65' : ''}`}
           title={hasLiked ? 'Unlike this post' : 'Like this post'}
           aria-label={hasLiked ? 'Unlike post' : 'Like post'}
         >
@@ -386,10 +386,10 @@ export function PostCard({
         <button
           type="button"
           onClick={() => setShowComments(!showComments)}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border border-[#050505] px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
             showComments
-              ? 'border-[#050505] bg-white text-[#050505] shadow-[2px_2px_0_#050505]'
-              : 'border-[#050505]/30 bg-white text-[#050505] hover:border-[#050505]'
+              ? 'bg-[#F5F04A] text-[#050505] shadow-[2px_2px_0_#050505]'
+              : 'bg-white text-[#050505] hover:bg-[#F5F04A]'
           }`}
           title={showComments ? 'Hide comments' : 'View comments'}
           aria-expanded={showComments}
@@ -464,12 +464,12 @@ export function PostCard({
                               type="button"
                               onClick={() => handleDeleteComment(comment.id)}
                               disabled={isDeletingThis}
-                              className="text-[#050505]/40 hover:text-red-700 hover:bg-red-50 p-0.5 rounded cursor-pointer transition-colors"
+                              className="text-[#050505]/70 hover:bg-[#050505] hover:text-[#F5F04A] p-0.5 rounded cursor-pointer transition-colors"
                               title="Delete your comment"
                               aria-label="Delete comment"
                             >
                               {isDeletingThis ? (
-                                <Loader2 size={11} className="animate-spin text-red-600" />
+                                <Loader2 size={11} className="animate-spin" />
                               ) : (
                                 <Trash2 size={11} />
                               )}

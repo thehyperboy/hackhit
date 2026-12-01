@@ -250,7 +250,7 @@ export function TopNav({
                 isActive={currentView === 'organizer'}
                 onClick={handleOrganizerNav}
               >
-                <Building2 size={18} className="text-[#F5F04A]" />
+                <Building2 size={18} />
               </NavIconItem>
             )}
           </nav>
@@ -264,7 +264,7 @@ export function TopNav({
                     type="button"
                     onClick={handleOrganizerNav}
                     title="University Portal"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#F5F04A] bg-[#F5F04A]/10 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#F5F04A] bg-[#050505] px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] transition-colors cursor-pointer"
                   >
                     <Building2 size={12} />
                     <span>College Portal</span>
@@ -320,10 +320,10 @@ export function TopNav({
               <button
                 type="button"
                 onClick={handleProfileNav}
-                className="h-8 max-w-[130px] truncate rounded-full border border-white/20 bg-white/10 px-3 text-[11px] font-bold text-[#E9E7D8] flex items-center gap-1.5 cursor-pointer"
+                className="h-8 max-w-[130px] truncate rounded-full border border-[#F5F04A] bg-[#050505] px-3 text-[11px] font-bold text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] flex items-center gap-1.5 cursor-pointer transition-colors"
                 title={displayName}
               >
-                <UserRound size={12} className="text-[#F5F04A] shrink-0" />
+                <UserRound size={12} className="shrink-0" />
                 <span className="truncate">{displayName}</span>
               </button>
             )}
@@ -331,7 +331,7 @@ export function TopNav({
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="grid h-10 w-10 place-items-center rounded-xl border border-white/20 bg-[#151515] text-[#E9E7D8] hover:bg-white/10 cursor-pointer transition-colors"
+              className="grid h-10 w-10 place-items-center rounded-xl border border-[#F5F04A] bg-[#050505] text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] cursor-pointer transition-colors"
               aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={isMobileMenuOpen}
             >
@@ -355,7 +355,7 @@ export function TopNav({
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                   currentView === 'landing'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                    : 'text-[#E9E7D8] hover:bg-white/10'
+                    : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <House size={18} />
@@ -374,7 +374,7 @@ export function TopNav({
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                   currentView === 'explore'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                    : 'text-[#E9E7D8] hover:bg-white/10'
+                    : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <Compass size={18} />
@@ -393,7 +393,7 @@ export function TopNav({
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                   currentView === 'hackathons'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                    : 'text-[#E9E7D8] hover:bg-white/10'
+                    : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <Swords size={18} />
@@ -412,7 +412,7 @@ export function TopNav({
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                   currentView === 'community'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                    : 'text-[#E9E7D8] hover:bg-white/10'
+                    : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <Users size={18} />
@@ -431,7 +431,7 @@ export function TopNav({
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                   currentView === 'profile'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                    : 'text-[#E9E7D8] hover:bg-white/10'
+                    : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <UserRound size={18} />
@@ -451,7 +451,7 @@ export function TopNav({
                   className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                     currentView === 'my-registrations'
                       ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                      : 'text-[#E9E7D8] hover:bg-white/10'
+                      : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                   }`}
                 >
                   <CalendarDays size={18} />
@@ -474,7 +474,7 @@ export function TopNav({
                   className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
                     currentView === 'organizer'
                       ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
-                      : 'text-[#E9E7D8] hover:bg-white/10'
+                      : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                   }`}
                 >
                   <Building2 size={18} />
@@ -494,7 +494,7 @@ export function TopNav({
                     setIsMobileMenuOpen(false)
                     onSignOut?.()
                   }}
-                  className="inline-flex w-full min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border border-red-500/40 bg-red-950/40 text-xs font-bold text-red-200 hover:bg-red-900/60 transition-colors"
+                  className="inline-flex w-full min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border border-[#F5F04A] bg-[#050505] text-xs font-bold text-[#F5F04A] hover:bg-[#F5F04A] hover:text-[#050505] transition-colors"
                 >
                   <LogOut size={13} />
                   <span>Sign Out ({displayName})</span>
@@ -517,7 +517,7 @@ export function TopNav({
                       setIsMobileMenuOpen(false)
                       onNavigateToSignup()
                     }}
-                    className="join-button !min-h-[40px] w-full justify-center !text-xs font-bold !bg-[#F5F04A] cursor-pointer"
+                    className="join-button !min-h-[40px] w-full justify-center !text-xs font-bold !bg-[#F5F04A] !text-[#050505] hover:!bg-[#050505] hover:!text-[#F5F04A] hover:!border-[#F5F04A] cursor-pointer"
                   >
                     Create account
                   </button>
@@ -541,7 +541,7 @@ export function TopNav({
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
               currentView === 'landing'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
-                : 'text-[#E9E7D8]/75 hover:text-[#E9E7D8]'
+                : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <House size={18} />
@@ -555,7 +555,7 @@ export function TopNav({
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
               currentView === 'explore'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
-                : 'text-[#E9E7D8]/75 hover:text-[#E9E7D8]'
+                : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <Compass size={18} />
@@ -569,7 +569,7 @@ export function TopNav({
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
               currentView === 'hackathons'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
-                : 'text-[#E9E7D8]/75 hover:text-[#E9E7D8]'
+                : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <Swords size={18} />
@@ -583,7 +583,7 @@ export function TopNav({
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
               currentView === 'community'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
-                : 'text-[#E9E7D8]/75 hover:text-[#E9E7D8]'
+                : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <Users size={18} />
@@ -597,7 +597,7 @@ export function TopNav({
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
               currentView === 'profile'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
-                : 'text-[#E9E7D8]/75 hover:text-[#E9E7D8]'
+                : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <UserRound size={18} />
