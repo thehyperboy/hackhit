@@ -107,6 +107,20 @@ export function isSupabaseConfigured(): boolean {
 }
 
 /**
+ * Returns the validated public Supabase URL and publishable/anon key for
+ * authenticated browser storage/XHR requests (never exposes service-role keys).
+ */
+export function getSupabasePublicCredentials(): {
+  url: string
+  publishableKey: string
+} {
+  return {
+    url: rawUrl,
+    publishableKey: rawKey,
+  }
+}
+
+/**
  * Initialize client instance safely.
  * If credentials are not configured, client is null to prevent runtime exceptions on page load.
  */

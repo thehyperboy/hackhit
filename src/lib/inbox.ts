@@ -13,11 +13,52 @@
  *   database uniqueness constraint.
  */
 
-import { getSupabase, isSupabaseConfigured } from './supabase'
+import {
+  getSupabase,
+  getSupabasePublicCredentials,
+  isSupabaseConfigured,
+} from './supabase'
 import { isSchemaPendingError, normalizeUuid, uploadPostMedia } from './community'
 
 export type ConversationType = 'direct' | 'group'
 export type ParticipantRole = 'admin' | 'member'
+
+export const CHAT_ATTACHMENTS_BUCKET = 'chat-attachments'
+export const MAX_CHAT_ATTACHMENT_BYTES = 10 * 1024 * 1024 // 10 MB
+
+export const ALLOWED_ATTACHMENT_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+] as const
+
+export const ALLOWED_ATTACHMENT_DOC_TYPES = [
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+] as const
+
+export const ALLOWED_ATTACHMENT_MIME_TYPES: readonly string[] = [
+  ...ALLOWED_ATTACHMENT_IMAGE_TYPES,
+  ...ALLOWED_ATTACHMENT_DOC_TYPES,
+]
+
+export interface MessageAttachment {
+  id: string
+  messageId: string
+  conversationId: string
+  uploaderId: string
+  fileName: string
+  mimeType: string
+  fileSize: number
+  storageBucket: string
+  storagePath: string
+  createdAt: string
+}
 
 export interface InboxPeer {
   id: string
@@ -58,6 +99,8 @@ export interface InboxMessage {
   senderName: string | null
   senderAvatarUrl: string | null
   content: string
+  hasAttachment?: boolean
+  attachments?: MessageAttachment[]
   clientNonce: string | null
   createdAt: string
   optimisticStatus?: 'sending' | 'failed'
@@ -130,14 +173,29 @@ interface RawSenderProfile {
   avatar_url: string | null
 }
 
+interface RawMessageAttachmentRow {
+  id: string
+  message_id: string
+  conversation_id: string
+  uploader_id: string
+  file_name: string
+  mime_type: string
+  file_size: number
+  storage_bucket: string
+  storage_path: string
+  created_at: string
+}
+
 interface RawMessageRow {
   id: string
   conversation_id: string
   sender_id: string
   content: string
+  has_attachment?: boolean
   client_nonce: string | null
   created_at: string
   sender?: RawSenderProfile | RawSenderProfile[] | null
+  attachments?: RawMessageAttachmentRow[] | null
 }
 
 interface RawStudentRow {
@@ -198,8 +256,27 @@ function mapConversationRow(row: RawInboxConversationRow): InboxConversation {
   }
 }
 
+function mapAttachmentRow(row: RawMessageAttachmentRow): MessageAttachment {
+  return {
+    id: row.id,
+    messageId: row.message_id,
+    conversationId: row.conversation_id,
+    uploaderId: row.uploader_id,
+    fileName: row.file_name,
+    mimeType: row.mime_type,
+    fileSize: Number(row.file_size || 0),
+    storageBucket: row.storage_bucket || CHAT_ATTACHMENTS_BUCKET,
+    storagePath: row.storage_path,
+    createdAt: row.created_at,
+  }
+}
+
 function mapMessageRow(row: RawMessageRow): InboxMessage {
   const senderObj = Array.isArray(row.sender) ? row.sender[0] : row.sender
+  const mappedAttachments = Array.isArray(row.attachments)
+    ? row.attachments.map(mapAttachmentRow)
+    : undefined
+
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -207,6 +284,8 @@ function mapMessageRow(row: RawMessageRow): InboxMessage {
     senderName: senderObj?.full_name ? senderObj.full_name.trim() : null,
     senderAvatarUrl: senderObj?.avatar_url || null,
     content: row.content,
+    hasAttachment: Boolean(row.has_attachment || (mappedAttachments && mappedAttachments.length > 0)),
+    attachments: mappedAttachments,
     clientNonce: row.client_nonce || null,
     createdAt: row.created_at,
   }
@@ -277,17 +356,26 @@ export function mergeMessageChronologically(
       return next
     }
 
-    // Both confirmed: enrich missing sender metadata if newly available without duplicating
+    // Both confirmed: enrich missing sender or attachment metadata if newly available without duplicating
     if (!currentIsOptimistic && incomingIsConfirmed) {
-      if (
+      const needsSender =
         (!current.senderName && incoming.senderName) ||
         (!current.senderAvatarUrl && incoming.senderAvatarUrl)
-      ) {
+      const needsAttachments =
+        (!current.attachments || current.attachments.length === 0) &&
+        Boolean(incoming.attachments && incoming.attachments.length > 0)
+
+      if (needsSender || needsAttachments) {
         const next = [...existing]
         next[matchIdx] = {
           ...current,
           senderName: current.senderName || incoming.senderName,
           senderAvatarUrl: current.senderAvatarUrl || incoming.senderAvatarUrl,
+          hasAttachment: Boolean(current.hasAttachment || incoming.hasAttachment),
+          attachments:
+            incoming.attachments && incoming.attachments.length > 0
+              ? incoming.attachments
+              : current.attachments,
         }
         return next
       }
@@ -648,7 +736,7 @@ export async function fetchConversationMessages(
     let query = supabase
       .from('messages')
       .select(
-        'id, conversation_id, sender_id, content, client_nonce, created_at, sender:profiles(id, full_name, avatar_url)'
+        'id, conversation_id, sender_id, content, has_attachment, client_nonce, created_at, sender:profiles(id, full_name, avatar_url), attachments:message_attachments(id, message_id, conversation_id, uploader_id, file_name, mime_type, file_size, storage_bucket, storage_path, created_at)'
       )
       .eq('conversation_id', validConvId)
       .order('created_at', { ascending: true })
@@ -658,7 +746,32 @@ export async function fetchConversationMessages(
       query = query.abortSignal(options.signal)
     }
 
-    const { data, error } = await query
+    let { data, error } = await query
+    // Backward-compatible fallback if Step 10.4 migration (`message_attachments`) is not yet applied
+    if (
+      error &&
+      (error.code === 'PGRST200' ||
+        error.code === '42703' ||
+        (error.message || '').toLowerCase().includes('message_attachments') ||
+        (error.message || '').toLowerCase().includes('has_attachment'))
+    ) {
+      let fallbackQuery = supabase
+        .from('messages')
+        .select(
+          'id, conversation_id, sender_id, content, client_nonce, created_at, sender:profiles(id, full_name, avatar_url)'
+        )
+        .eq('conversation_id', validConvId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+
+      if (options?.signal) {
+        fallbackQuery = fallbackQuery.abortSignal(options.signal)
+      }
+      const fallbackRes = await fallbackQuery
+      data = fallbackRes.data as typeof data
+      error = fallbackRes.error
+    }
+
     if (error) {
       if (isMissingInboxObjectError(error)) {
         return { messages: [], error: null, isPendingSchema: true }
@@ -1491,6 +1604,513 @@ export async function leaveGroupConversation(
       left: false,
       deletedGroup: false,
       newAdminId: null,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+const EXTENSION_MIME_FALLBACK: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+}
+
+/**
+ * Checks whether a MIME type represents a displayable chat image attachment.
+ */
+export function isImageAttachmentMime(mimeType: string): boolean {
+  return (ALLOWED_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(
+    (mimeType || '').toLowerCase()
+  )
+}
+
+/**
+ * Formats attachment byte sizes into human-readable labels.
+ */
+export function formatAttachmentSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`
+  const mb = kb / 1024
+  return `${mb.toFixed(1)} MB`
+}
+
+/**
+ * Validates file type and size strictly before upload or attachment creation.
+ */
+export function validateChatAttachment(file: {
+  name: string
+  type: string
+  size: number
+}): {
+  valid: boolean
+  kind: 'image' | 'document' | null
+  normalizedMime: string
+  error: string | null
+} {
+  const cleanName = (file?.name || '').trim()
+  if (!cleanName) {
+    return { valid: false, kind: null, normalizedMime: '', error: 'Missing file name.' }
+  }
+
+  const ext = cleanName.split('.').pop()?.toLowerCase() || ''
+  let normalizedMime = (file.type || '').trim().toLowerCase()
+  if (normalizedMime === 'image/jpg') normalizedMime = 'image/jpeg'
+
+  if (!normalizedMime && ext && EXTENSION_MIME_FALLBACK[ext]) {
+    normalizedMime = EXTENSION_MIME_FALLBACK[ext]
+  }
+
+  if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(normalizedMime)) {
+    return {
+      valid: false,
+      kind: null,
+      normalizedMime,
+      error:
+        'Unsupported file type. Allowed: JPG, JPEG, PNG, WEBP, PDF, TXT, CSV, DOCX, XLSX, PPTX.',
+    }
+  }
+
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return {
+      valid: false,
+      kind: null,
+      normalizedMime,
+      error: 'File appears to be empty.',
+    }
+  }
+
+  if (file.size > MAX_CHAT_ATTACHMENT_BYTES) {
+    return {
+      valid: false,
+      kind: null,
+      normalizedMime,
+      error: `File exceeds the ${Math.round(
+        MAX_CHAT_ATTACHMENT_BYTES / (1024 * 1024)
+      )} MB maximum size limit.`,
+    }
+  }
+
+  return {
+    valid: true,
+    kind: isImageAttachmentMime(normalizedMime) ? 'image' : 'document',
+    normalizedMime,
+    error: null,
+  }
+}
+
+/**
+ * Generates a strict conversation-scoped, user-owned storage path:
+ * `<conversationId>/<uploaderId>/<timestamp>_<token>.<ext>`
+ */
+export function buildConversationAttachmentPath(
+  conversationId: string,
+  uploaderId: string,
+  fileName: string,
+  uniqueToken?: string
+): string | null {
+  const validConvId = normalizeUuid(conversationId)?.toLowerCase()
+  const validUserId = normalizeUuid(uploaderId)?.toLowerCase()
+  if (!validConvId || !validUserId) return null
+
+  const rawExt = (fileName.split('.').pop() || 'bin')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 8)
+  const ext = rawExt || 'bin'
+  const token = (uniqueToken || createMessageNonce())
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 24)
+
+  return `${validConvId}/${validUserId}/${Date.now()}_${token || 'file'}.${ext}`
+}
+
+/**
+ * Uploads an attachment to the private `chat-attachments` bucket with real progress
+ * reporting and XHR cancellation support.
+ */
+export async function uploadChatAttachment(params: {
+  conversationId: string
+  file: File
+  onProgress?: (percent: number) => void
+  registerAbort?: (abortFn: () => void) => void
+}): Promise<{
+  storagePath: string | null
+  fileName: string
+  mimeType: string
+  fileSize: number
+  error: string | null
+  cancelled?: boolean
+}> {
+  const validation = validateChatAttachment(params.file)
+  if (!validation.valid) {
+    return {
+      storagePath: null,
+      fileName: params.file?.name || '',
+      mimeType: validation.normalizedMime,
+      fileSize: params.file?.size || 0,
+      error: validation.error,
+    }
+  }
+
+  if (!isSupabaseConfigured()) {
+    return {
+      storagePath: null,
+      fileName: params.file.name,
+      mimeType: validation.normalizedMime,
+      fileSize: params.file.size,
+      error: 'Supabase is not configured.',
+    }
+  }
+
+  const validConvId = normalizeUuid(params.conversationId)
+  if (!validConvId) {
+    return {
+      storagePath: null,
+      fileName: params.file.name,
+      mimeType: validation.normalizedMime,
+      fileSize: params.file.size,
+      error: 'Invalid conversation selected.',
+    }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession()
+    const accessToken = sessionData?.session?.access_token
+    const userId = sessionData?.session?.user?.id
+
+    if (sessionErr || !accessToken || !userId) {
+      return {
+        storagePath: null,
+        fileName: params.file.name,
+        mimeType: validation.normalizedMime,
+        fileSize: params.file.size,
+        error: 'You must be signed in to upload attachments.',
+      }
+    }
+
+    const storagePath = buildConversationAttachmentPath(
+      validConvId,
+      userId,
+      params.file.name
+    )
+    if (!storagePath) {
+      return {
+        storagePath: null,
+        fileName: params.file.name,
+        mimeType: validation.normalizedMime,
+        fileSize: params.file.size,
+        error: 'Could not construct secure attachment path.',
+      }
+    }
+
+    const { url: supabaseUrl, publishableKey } = getSupabasePublicCredentials()
+
+    if (typeof XMLHttpRequest !== 'undefined' && supabaseUrl && publishableKey) {
+      return await new Promise((resolve) => {
+        const xhr = new XMLHttpRequest()
+        params.registerAbort?.(() => xhr.abort())
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            const pct = Math.min(100, Math.round((event.loaded / event.total) * 100))
+            params.onProgress?.(pct)
+          }
+        }
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            params.onProgress?.(100)
+            resolve({
+              storagePath,
+              fileName: params.file.name,
+              mimeType: validation.normalizedMime,
+              fileSize: params.file.size,
+              error: null,
+            })
+            return
+          }
+
+          let errMsg = `Upload failed (HTTP ${xhr.status}).`
+          try {
+            const parsed = JSON.parse(xhr.responseText || '{}') as {
+              message?: string
+              error?: string
+            }
+            if (parsed.message || parsed.error) {
+              errMsg = parsed.message || parsed.error || errMsg
+            }
+          } catch {
+            // Keep default HTTP message
+          }
+          resolve({
+            storagePath: null,
+            fileName: params.file.name,
+            mimeType: validation.normalizedMime,
+            fileSize: params.file.size,
+            error: errMsg,
+          })
+        }
+
+        xhr.onerror = () => {
+          resolve({
+            storagePath: null,
+            fileName: params.file.name,
+            mimeType: validation.normalizedMime,
+            fileSize: params.file.size,
+            error: 'Network error during attachment upload.',
+          })
+        }
+
+        xhr.onabort = () => {
+          resolve({
+            storagePath: null,
+            fileName: params.file.name,
+            mimeType: validation.normalizedMime,
+            fileSize: params.file.size,
+            error: 'Upload cancelled.',
+            cancelled: true,
+          })
+        }
+
+        const endpoint = `${supabaseUrl.replace(
+          /\/$/,
+          ''
+        )}/storage/v1/object/${CHAT_ATTACHMENTS_BUCKET}/${storagePath}`
+        xhr.open('POST', endpoint, true)
+        xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`)
+        xhr.setRequestHeader('apikey', publishableKey)
+        xhr.setRequestHeader('x-upsert', 'false')
+        xhr.setRequestHeader('Content-Type', validation.normalizedMime)
+        xhr.send(params.file)
+      })
+    }
+
+    // Fallback when XMLHttpRequest is unavailable (e.g., SSR/Node environments)
+    const { error: uploadErr } = await supabase.storage
+      .from(CHAT_ATTACHMENTS_BUCKET)
+      .upload(storagePath, params.file, {
+        upsert: false,
+        contentType: validation.normalizedMime,
+      })
+
+    if (uploadErr) {
+      return {
+        storagePath: null,
+        fileName: params.file.name,
+        mimeType: validation.normalizedMime,
+        fileSize: params.file.size,
+        error: uploadErr.message,
+      }
+    }
+
+    params.onProgress?.(100)
+    return {
+      storagePath,
+      fileName: params.file.name,
+      mimeType: validation.normalizedMime,
+      fileSize: params.file.size,
+      error: null,
+    }
+  } catch (err) {
+    return {
+      storagePath: null,
+      fileName: params.file.name,
+      mimeType: validation.normalizedMime,
+      fileSize: params.file.size,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+/**
+ * Deletes an orphaned file uploaded by the current user if message creation fails.
+ */
+export async function deleteOrphanChatAttachment(storagePath: string): Promise<void> {
+  if (!storagePath || !isSupabaseConfigured()) return
+  try {
+    const supabase = getSupabase()
+    await supabase.storage.from(CHAT_ATTACHMENTS_BUCKET).remove([storagePath])
+  } catch {
+    // Non-fatal cleanup error
+  }
+}
+
+/**
+ * Persists a message with attachment metadata atomically via `create_attachment_message`.
+ */
+export async function sendAttachmentMessage(params: {
+  conversationId: string
+  caption: string
+  clientNonce?: string
+  fileName: string
+  mimeType: string
+  fileSize: number
+  storagePath: string
+}): Promise<{
+  message: InboxMessage | null
+  error: string | null
+  isPendingSchema?: boolean
+}> {
+  const validConvId = normalizeUuid(params.conversationId)
+  if (!validConvId) {
+    return { message: null, error: 'Invalid conversation selected.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return { message: null, error: 'You must be signed in to send attachments.' }
+    }
+
+    const nonce = params.clientNonce || createMessageNonce()
+
+    const { data: rpcRows, error: rpcErr } = await supabase.rpc(
+      'create_attachment_message',
+      {
+        p_conversation_id: validConvId,
+        p_content: params.caption.trim(),
+        p_client_nonce: nonce,
+        p_file_name: params.fileName.trim(),
+        p_mime_type: params.mimeType.trim().toLowerCase(),
+        p_file_size: params.fileSize,
+        p_storage_path: params.storagePath,
+      }
+    )
+
+    if (rpcErr) {
+      if (isMissingInboxObjectError(rpcErr)) {
+        return { message: null, error: rpcErr.message, isPendingSchema: true }
+      }
+      return { message: null, error: rpcErr.message }
+    }
+
+    const rowResult = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows
+    const messageId = normalizeUuid(
+      (rowResult as { message_id?: string } | null)?.message_id
+    )
+    if (!messageId) {
+      return { message: null, error: 'Attachment message saved with unexpected response.' }
+    }
+
+    const hydrated = await fetchMessageWithAttachments(messageId)
+    if (hydrated) {
+      return { message: hydrated, error: null }
+    }
+
+    return {
+      message: {
+        id: messageId,
+        conversationId: validConvId,
+        senderId: authData.user.id,
+        senderName: null,
+        senderAvatarUrl: null,
+        content: params.caption.trim(),
+        hasAttachment: true,
+        attachments: [
+          {
+            id: (rowResult as { attachment_id?: string } | null)?.attachment_id || nonce,
+            messageId,
+            conversationId: validConvId,
+            uploaderId: authData.user.id,
+            fileName: params.fileName.trim(),
+            mimeType: params.mimeType,
+            fileSize: params.fileSize,
+            storageBucket: CHAT_ATTACHMENTS_BUCKET,
+            storagePath: params.storagePath,
+            createdAt:
+              (rowResult as { created_at?: string } | null)?.created_at ||
+              new Date().toISOString(),
+          },
+        ],
+        clientNonce: nonce,
+        createdAt:
+          (rowResult as { created_at?: string } | null)?.created_at ||
+          new Date().toISOString(),
+      },
+      error: null,
+    }
+  } catch (err) {
+    return {
+      message: null,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+/**
+ * Fetches a single persisted message with sender profile and attachment metadata
+ * (used to hydrate Realtime `INSERT` events carrying `has_attachment = true`).
+ */
+export async function fetchMessageWithAttachments(
+  messageId: string
+): Promise<InboxMessage | null> {
+  const validMsgId = normalizeUuid(messageId)
+  if (!validMsgId || !isSupabaseConfigured()) return null
+
+  try {
+    const supabase = getSupabase()
+    const { data, error } = await supabase
+      .from('messages')
+      .select(
+        'id, conversation_id, sender_id, content, has_attachment, client_nonce, created_at, sender:profiles(id, full_name, avatar_url), attachments:message_attachments(id, message_id, conversation_id, uploader_id, file_name, mime_type, file_size, storage_bucket, storage_path, created_at)'
+      )
+      .eq('id', validMsgId)
+      .maybeSingle()
+
+    if (error || !data) return null
+    return mapMessageRow(data as RawMessageRow)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Generates a short-lived authenticated signed URL for viewing or downloading
+ * a private conversation attachment. Returns null error-annotated result if blocked by RLS.
+ */
+export async function createAttachmentSignedUrl(
+  storagePath: string,
+  options?: { downloadFileName?: string; expiresInSeconds?: number }
+): Promise<{ url: string | null; error: string | null }> {
+  if (!storagePath || !isSupabaseConfigured()) {
+    return { url: null, error: 'Attachment path is unavailable.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return { url: null, error: 'Authentication required to open private attachments.' }
+    }
+
+    const { data, error } = await supabase.storage
+      .from(CHAT_ATTACHMENTS_BUCKET)
+      .createSignedUrl(storagePath, options?.expiresInSeconds ?? 300, {
+        download: options?.downloadFileName || false,
+      })
+
+    if (error || !data?.signedUrl) {
+      return {
+        url: null,
+        error: error?.message || 'You are not authorized to access this attachment.',
+      }
+    }
+
+    return { url: data.signedUrl, error: null }
+  } catch (err) {
+    return {
+      url: null,
       error: err instanceof Error ? err.message : String(err),
     }
   }

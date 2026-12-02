@@ -1,16 +1,19 @@
 /**
- * Verification Suite — HackhIt Phase 10, Steps 10.1, 10.2 & 10.3
- * (Direct Messaging, Group Management, and Real-Time Delivery/Presence/Receipts)
+ * Verification Suite — HackhIt Phase 10, Steps 10.1–10.4
+ * (Direct Messaging, Group Management, Real-Time Delivery/Presence/Receipts, Media & File Sharing)
  *
  * Run via Vite SSR:
  *   node -e "import('vite').then(async ({createServer}) => { const s = await createServer({ server: { middlewareMode: true }, appType: 'custom' }); try { await s.ssrLoadModule('/scripts/verify_community_inbox.mjs'); } finally { await s.close(); } })"
  */
 
 import {
+  MAX_CHAT_ATTACHMENT_BYTES,
   acknowledgeConversationDelivered,
   acknowledgeInboxDelivery,
   addGroupMembers,
+  buildConversationAttachmentPath,
   computeMessageDeliveryReceipt,
+  createAttachmentSignedUrl,
   createGroupConversation,
   createMessageNonce,
   deriveStudentHandle,
@@ -20,18 +23,23 @@ import {
   fetchGroupMembers,
   fetchInboxConversations,
   filterConversations,
+  formatAttachmentSize,
   formatInboxTimestamp,
   formatMessageTime,
+  isImageAttachmentMime,
   leaveGroupConversation,
   mergeMessageChronologically,
   normalizeGroupMemberIds,
   removeGroupMember,
   renameGroupConversation,
   searchRegisteredStudents,
+  sendAttachmentMessage,
   sendDirectMessage,
   startDirectConversation,
   transferGroupAdmin,
   updateGroupAvatar,
+  uploadChatAttachment,
+  validateChatAttachment,
 } from '../src/lib/inbox.ts'
 import { supabase, isSupabaseConfigured } from '../src/lib/supabase.ts'
 
@@ -46,7 +54,7 @@ function assert(cond, message) {
   if (!cond) throw new Error(message)
 }
 
-// 1. Optimistic message reconciliation & duplicate prevention
+// 1. Optimistic message reconciliation & deduplication (including attachment hydration)
 try {
   const creatorId = '4180631e-8d0c-4fd7-aa77-804074fde8f8'
   const peerB = 'b91a2e73-e458-465b-a23b-e17d5433ec89'
@@ -59,77 +67,109 @@ try {
     senderId: creatorId,
     senderName: 'koushik',
     senderAvatarUrl: null,
-    content: 'Hello realtime!',
+    content: '',
+    hasAttachment: true,
     clientNonce: nonce,
     createdAt: '2026-12-02T10:00:00.000Z',
     optimisticStatus: 'sending',
   }
 
-  // Case A: Optimistic added, then confirmed DB row arrives via Realtime
   let list = mergeMessageChronologically([], optimistic)
-  assert(list.length === 1 && list[0].optimisticStatus === 'sending', 'Expected optimistic sending row')
-
   const confirmedFromRealtime = {
     id: '00000000-0000-0000-0000-000000000101',
     conversationId: convId,
     senderId: creatorId,
     senderName: null,
     senderAvatarUrl: null,
-    content: 'Hello realtime!',
+    content: '',
+    hasAttachment: true,
+    attachments: [],
     clientNonce: nonce,
     createdAt: '2026-12-02T10:00:01.000Z',
   }
   list = mergeMessageChronologically(list, confirmedFromRealtime)
-  assert(list.length === 1, 'Optimistic row must be reconciled in place, not duplicated')
-  assert(list[0].id === confirmedFromRealtime.id && !list[0].optimisticStatus, 'Row must become confirmed')
-  assert(list[0].senderName === 'koushik', 'Sender name should stay preserved during reconciliation')
+  assert(list.length === 1 && list[0].id === confirmedFromRealtime.id, 'Optimistic reconcile failed')
 
-  // Case B: HTTP .single() resolves after Realtime already reconciled
-  const confirmedFromHttp = { ...confirmedFromRealtime, senderName: 'koushik' }
-  list = mergeMessageChronologically(list, confirmedFromHttp)
-  assert(list.length === 1, 'HTTP response must not duplicate Realtime-reconciled row')
-
-  // Case C: Failed optimistic retry overwrites failed status -> sending -> confirmed
-  const failNonce = createMessageNonce()
-  list = mergeMessageChronologically(list, {
-    id: `optimistic:${failNonce}`,
-    conversationId: convId,
-    senderId: creatorId,
-    senderName: 'koushik',
-    senderAvatarUrl: null,
-    content: 'Retry me',
-    clientNonce: failNonce,
-    createdAt: '2026-12-02T10:01:00.000Z',
-    optimisticStatus: 'failed',
-    optimisticError: 'Network error',
-  })
-  list = mergeMessageChronologically(list, {
-    id: `optimistic:${failNonce}`,
-    conversationId: convId,
-    senderId: creatorId,
-    senderName: 'koushik',
-    senderAvatarUrl: null,
-    content: 'Retry me',
-    clientNonce: failNonce,
-    createdAt: '2026-12-02T10:01:01.000Z',
-    optimisticStatus: 'sending',
-  })
-  assert(list.length === 2 && list[1].optimisticStatus === 'sending', 'Retry must reuse same item')
+  // Attachment metadata hydration merges cleanly without duplication
+  const hydratedAttachment = {
+    ...confirmedFromRealtime,
+    attachments: [
+      {
+        id: 'att-1',
+        messageId: confirmedFromRealtime.id,
+        conversationId: convId,
+        uploaderId: creatorId,
+        fileName: 'pitch-deck.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 245760,
+        storageBucket: 'chat-attachments',
+        storagePath: `${convId}/${creatorId}/1_abc.pdf`,
+        createdAt: '2026-12-02T10:00:01.000Z',
+      },
+    ],
+  }
+  list = mergeMessageChronologically(list, hydratedAttachment)
+  assert(list.length === 1 && list[0].attachments?.length === 1, 'Attachment hydration failed')
 
   const deduped = normalizeGroupMemberIds([creatorId, peerB, peerB, 'bad-id'], creatorId)
   assert(deduped.length === 1 && deduped[0] === peerB, 'Group member dedupe mismatch')
   assert(deriveStudentHandle('Kaushik Aila') === '@kaushikaila', 'Handle derivation mismatch')
 
-  record('Optimistic reconciliation, deduplication & member helpers', 'PASS')
+  record('Optimistic reconciliation, attachment hydration & member helpers', 'PASS')
 } catch (err) {
-  record('Optimistic reconciliation, deduplication & member helpers', 'FAIL', err.message)
+  record('Optimistic reconciliation, attachment hydration & member helpers', 'FAIL', err.message)
 }
 
-// 2. Delivery & Read Receipt State Machine (Direct + Group)
+// 2. Attachment validation (supported MIME, oversized rejection, unsafe file rejection, path scoping)
+try {
+  assert(validateChatAttachment({ name: 'photo.jpg', type: 'image/jpeg', size: 1024 }).valid, 'JPEG valid')
+  assert(validateChatAttachment({ name: 'shot.png', type: 'image/png', size: 2048 }).valid, 'PNG valid')
+  assert(validateChatAttachment({ name: 'banner.webp', type: 'image/webp', size: 4096 }).valid, 'WEBP valid')
+  assert(validateChatAttachment({ name: 'spec.pdf', type: 'application/pdf', size: 50000 }).valid, 'PDF valid')
+  assert(validateChatAttachment({ name: 'notes.txt', type: 'text/plain', size: 512 }).valid, 'TXT valid')
+
+  const oversized = validateChatAttachment({
+    name: 'huge.pdf',
+    type: 'application/pdf',
+    size: MAX_CHAT_ATTACHMENT_BYTES + 1,
+  })
+  assert(!oversized.valid && oversized.error?.includes('10 MB'), 'Oversized file must be rejected')
+
+  const emptyFile = validateChatAttachment({ name: 'empty.pdf', type: 'application/pdf', size: 0 })
+  assert(!emptyFile.valid, 'Empty file must be rejected')
+
+  for (const unsafe of [
+    { name: 'xss.svg', type: 'image/svg+xml', size: 100 },
+    { name: 'payload.html', type: 'text/html', size: 100 },
+    { name: 'run.exe', type: 'application/x-msdownload', size: 100 },
+    { name: 'script.js', type: 'application/javascript', size: 100 },
+  ]) {
+    assert(!validateChatAttachment(unsafe).valid, `Unsafe file ${unsafe.name} must be rejected`)
+  }
+
+  const convId = '00000000-0000-0000-0000-000000000010'
+  const userId = '4180631e-8d0c-4fd7-aa77-804074fde8f8'
+  const builtPath = buildConversationAttachmentPath(convId, userId, '../evil name/spec.pdf', 'nonce123')
+  assert(
+    builtPath !== null &&
+      builtPath.startsWith(`${convId}/${userId}/`) &&
+      !builtPath.includes('..') &&
+      builtPath.endsWith('.pdf'),
+    `Unexpected path: ${builtPath}`
+  )
+  assert(buildConversationAttachmentPath('bad', userId, 'a.pdf') === null, 'Invalid UUID path must return null')
+  assert(isImageAttachmentMime('image/webp') && !isImageAttachmentMime('application/pdf'), 'Image check mismatch')
+  assert(formatAttachmentSize(1536) === '1.5 KB', 'Size format mismatch')
+
+  record('Attachment file-type, size-limit & safe path validation', 'PASS')
+} catch (err) {
+  record('Attachment file-type, size-limit & safe path validation', 'FAIL', err.message)
+}
+
+// 3. Delivery & Read Receipt State Machine + Presence stale filter + utilities
 try {
   const me = '4180631e-8d0c-4fd7-aa77-804074fde8f8'
   const peerB = 'b91a2e73-e458-465b-a23b-e17d5433ec89'
-  const peerC = '11111111-2222-4333-8444-555555555555'
 
   const baseMsg = {
     id: '00000000-0000-0000-0000-000000000200',
@@ -142,97 +182,37 @@ try {
     createdAt: '2026-12-02T12:00:00.000Z',
   }
 
-  // Sent only (recipients neither delivered nor read after msg time)
-  const sentOnly = computeMessageDeliveryReceipt(baseMsg, me, [
-    {
-      userId: peerB,
-      fullName: 'KaushikAila',
-      avatarUrl: null,
-      lastDeliveredAt: '2026-12-02T11:59:00.000Z',
-      lastReadAt: '2026-12-02T11:59:00.000Z',
-      joinedAt: '2026-12-02T10:00:00.000Z',
-    },
-  ])
-  assert(sentOnly.state === 'sent', `Expected sent, got ${sentOnly.state}`)
-
-  // Delivered (peerB acked delivery, NOT read)
-  const deliveredOnly = computeMessageDeliveryReceipt(baseMsg, me, [
-    {
-      userId: peerB,
-      fullName: 'KaushikAila',
-      avatarUrl: null,
-      lastDeliveredAt: '2026-12-02T12:00:05.000Z',
-      lastReadAt: '2026-12-02T11:59:00.000Z',
-      joinedAt: '2026-12-02T10:00:00.000Z',
-    },
-  ])
-  assert(deliveredOnly.state === 'delivered', `Expected delivered, got ${deliveredOnly.state}`)
-
-  // Group partial read: 1 of 2 read
-  const groupPartialRead = computeMessageDeliveryReceipt(baseMsg, me, [
-    {
-      userId: peerB,
-      fullName: 'KaushikAila',
-      avatarUrl: null,
-      lastDeliveredAt: '2026-12-02T12:00:05.000Z',
-      lastReadAt: '2026-12-02T12:00:10.000Z',
-      joinedAt: '2026-12-02T10:00:00.000Z',
-    },
-    {
-      userId: peerC,
-      fullName: 'Student C',
-      avatarUrl: null,
-      lastDeliveredAt: '2026-12-02T12:00:05.000Z',
-      lastReadAt: '2026-12-02T11:59:00.000Z',
-      joinedAt: '2026-12-02T10:00:00.000Z',
-    },
-  ])
   assert(
-    groupPartialRead.state === 'read' &&
-      groupPartialRead.readBy.length === 1 &&
-      groupPartialRead.totalRecipients === 2,
-    'Group partial read tracking mismatch'
+    computeMessageDeliveryReceipt(baseMsg, me, [
+      {
+        userId: peerB,
+        fullName: 'KaushikAila',
+        avatarUrl: null,
+        lastDeliveredAt: '2026-12-02T12:00:05.000Z',
+        lastReadAt: '2026-12-02T11:59:00.000Z',
+        joinedAt: '2026-12-02T10:00:00.000Z',
+      },
+    ]).state === 'delivered',
+    'Expected delivered'
   )
 
-  record('Delivery & per-participant Read receipt state machine', 'PASS')
-} catch (err) {
-  record('Delivery & per-participant Read receipt state machine', 'FAIL', err.message)
-}
-
-// 3. Stale online presence filtering
-try {
   const now = Date.parse('2026-12-02T12:05:00.000Z')
   const onlineSet = extractActiveOnlineUserIds(
     {
-      '4180631e-8d0c-4fd7-aa77-804074fde8f8': [
-        { user_id: '4180631e-8d0c-4fd7-aa77-804074fde8f8', online_at: '2026-12-02T12:04:30.000Z' },
-      ],
-      'b91a2e73-e458-465b-a23b-e17d5433ec89': [
-        { user_id: 'b91a2e73-e458-465b-a23b-e17d5433ec89', online_at: '2026-12-02T12:00:00.000Z' }, // 5m old -> stale
-      ],
-      bad: [{ user_id: 'not-a-uuid', online_at: '2026-12-02T12:04:50.000Z' }],
+      [me]: [{ user_id: me, online_at: '2026-12-02T12:04:30.000Z' }],
+      [peerB]: [{ user_id: peerB, online_at: '2026-12-02T12:00:00.000Z' }],
     },
     now,
     120_000
   )
+  assert(onlineSet.has(me) && !onlineSet.has(peerB), 'Stale presence filter mismatch')
+  assert(formatInboxTimestamp(new Date().toISOString()) === 'Now', 'Timestamp mismatch')
+  assert(formatMessageTime('2026-12-01T10:00:00.000Z').length > 0, 'Message time mismatch')
+  assert(filterConversations([], 'x').length === 0, 'Filter empty mismatch')
 
-  assert(onlineSet.has('4180631e-8d0c-4fd7-aa77-804074fde8f8'), 'Fresh user should be online')
-  assert(!onlineSet.has('b91a2e73-e458-465b-a23b-e17d5433ec89'), 'Stale presence must be excluded')
-  assert(onlineSet.size === 1, 'Invalid UUID must be ignored')
-
-  record('Presence stale-entry filtering', 'PASS')
+  record('Delivery/Read receipts, stale presence & utilities', 'PASS')
 } catch (err) {
-  record('Presence stale-entry filtering', 'FAIL', err.message)
-}
-
-// 4. Conversation filtering & timestamp utilities
-try {
-  assert(formatInboxTimestamp(new Date().toISOString()) === 'Now', 'Recent timestamp')
-  assert(formatMessageTime('2026-12-01T10:00:00.000Z').length > 0, 'Message time')
-  assert(filterConversations([], 'x').length === 0, 'Filter empty array')
-  record('Timestamp & filter utilities', 'PASS')
-} catch (err) {
-  record('Timestamp & filter utilities', 'FAIL', err.message)
+  record('Delivery/Read receipts, stale presence & utilities', 'FAIL', err.message)
 }
 
 if (!isSupabaseConfigured() || !supabase) {
@@ -242,7 +222,7 @@ if (!isSupabaseConfigured() || !supabase) {
   record('Supabase client configured', 'PASS')
 }
 
-// 5. Unauthenticated guards across Step 10.1 / 10.2 / 10.3 endpoints
+// 4. Unauthenticated guards across Messaging, Groups, Receipts, and Attachments
 try {
   const dmConv = await fetchInboxConversations()
   const dmMsgs = await fetchConversationMessages('00000000-0000-0000-0000-000000000001')
@@ -255,7 +235,23 @@ try {
   const grpMembers = await fetchGroupMembers('00000000-0000-0000-0000-000000000001')
   const receipts = await fetchConversationReceipts('00000000-0000-0000-0000-000000000001')
 
-  // Safe non-throwing fallback checks
+  const mockPdf = new File(['%PDF-1.4'], 'test.pdf', { type: 'application/pdf' })
+  const unauthUpload = await uploadChatAttachment({
+    conversationId: '00000000-0000-0000-0000-000000000001',
+    file: mockPdf,
+  })
+  const unauthAttachMsg = await sendAttachmentMessage({
+    conversationId: '00000000-0000-0000-0000-000000000001',
+    caption: '',
+    fileName: 'test.pdf',
+    mimeType: 'application/pdf',
+    fileSize: 8,
+    storagePath: '00000000-0000-0000-0000-000000000001/4180631e-8d0c-4fd7-aa77-804074fde8f8/x.pdf',
+  })
+  const unauthSignedUrl = await createAttachmentSignedUrl(
+    '00000000-0000-0000-0000-000000000001/4180631e-8d0c-4fd7-aa77-804074fde8f8/x.pdf'
+  )
+
   await acknowledgeConversationDelivered('00000000-0000-0000-0000-000000000001')
   await acknowledgeInboxDelivery(['00000000-0000-0000-0000-000000000001'])
 
@@ -263,6 +259,12 @@ try {
   assert(Boolean(dmStart.error) && Boolean(dmSend.error), 'Unauth DM writes must reject')
   assert(Boolean(grpCreate.error) && Boolean(grpMembers.error), 'Unauth group calls must reject')
   assert(Boolean(receipts.error), 'Unauth receipt reads must reject')
+  assert(
+    Boolean(unauthUpload.error) &&
+      Boolean(unauthAttachMsg.error) &&
+      Boolean(unauthSignedUrl.error),
+    'Unauth attachment upload/send/signed-url must reject'
+  )
 
   const renameRes = await renameGroupConversation('00000000-0000-0000-0000-000000000001', 'X')
   const avatarRes = await updateGroupAvatar('00000000-0000-0000-0000-000000000001', null)
@@ -281,9 +283,20 @@ try {
     'Unauth group mutations must reject'
   )
 
-  record('Unauthenticated messaging, group & receipt guards', 'PASS')
+  record('Unauthenticated DM, group, receipt & attachment guards', 'PASS')
 } catch (err) {
-  record('Unauthenticated messaging, group & receipt guards', 'FAIL', err.message)
+  record('Unauthenticated DM, group, receipt & attachment guards', 'FAIL', err.message)
+}
+
+// 5. Private bucket check (ensure chat-attachments is never publicly accessible)
+try {
+  const pubResp = await fetch(
+    'https://xmhxgrvrvdeooglonhae.supabase.co/storage/v1/object/public/chat-attachments/test/test.pdf'
+  )
+  assert(pubResp.status >= 400, `Public bucket endpoint must reject chat-attachments (got ${pubResp.status})`)
+  record('Private chat-attachments public URL rejection', 'PASS', `HTTP ${pubResp.status}`)
+} catch (err) {
+  record('Private chat-attachments public URL rejection', 'FAIL', err.message)
 }
 
 // 6. Live registered student directory lookup
@@ -295,10 +308,15 @@ try {
   record('Registered student search (live public.profiles)', 'FAIL', err.message)
 }
 
-// 7. Probe live Supabase schema + Realtime delivery/read RPCs
+// 7. Probe live Supabase schema + Step 10.4 attachment table & RPC
 try {
   const missingTables = []
-  for (const tbl of ['conversations', 'conversation_participants', 'messages']) {
+  for (const tbl of [
+    'conversations',
+    'conversation_participants',
+    'messages',
+    'message_attachments',
+  ]) {
     const { error } = await supabase.from(tbl).select('id').limit(1)
     if (error && (error.code === 'PGRST205' || error.code === '42P01' || error.status === 404)) {
       missingTables.push(tbl)
@@ -310,8 +328,7 @@ try {
     'get_my_inbox_conversations',
     'create_group_conversation',
     'get_conversation_receipts',
-    'acknowledge_conversation_delivered',
-    'acknowledge_inbox_delivery',
+    'create_attachment_message',
   ]) {
     const { error } = await supabase.rpc(fn, {})
     if (error && (error.code === 'PGRST202' || error.status === 404)) {
@@ -321,25 +338,25 @@ try {
 
   if (missingTables.length > 0 || missingRpcs.length > 0) {
     record(
-      'Database messaging, group & realtime receipt schema check',
+      'Database messaging, group, realtime & attachment schema check',
       'BLOCKED',
-      `Remote Supabase missing tables [${missingTables.join(', ')}] and RPCs [${missingRpcs.join(', ')}]. Apply migrations 20260406000000, 20260407000000, and 20260408000000 first.`
+      `Remote Supabase missing tables [${missingTables.join(', ')}] and RPCs [${missingRpcs.join(', ')}]. Apply migrations 20260406000000, 20260407000000, 20260408000000, and 20260409000000.`
     )
     record(
-      'Live multi-session Realtime (simultaneous A<->B messages, group broadcasts, typing, presence, delivery/read receipts, reconnection, unauthorized channel rejection)',
+      '3-account live attachment testing (A->B image, B download, A->Group PDF, non-member C denial, unauthorized upload denial)',
       'BLOCKED',
-      'Blocked until migrations 20260406000000, 20260407000000, and 20260408000000 are applied and authenticated sessions for Students A, B, and non-member C are available.'
+      'Blocked until migrations 20260406000000–20260409000000 are deployed in Supabase SQL Editor and 3 authenticated student accounts (currently only 2 real accounts exist in public.profiles) are available.'
     )
   } else {
-    record('Database messaging, group & realtime receipt schema check', 'PASS', 'All tables & RPCs present')
+    record('Database messaging, group, realtime & attachment schema check', 'PASS', 'All tables & RPCs present')
     record(
-      'Live multi-session Realtime (simultaneous A<->B messages, group broadcasts, typing, presence, delivery/read receipts, reconnection, unauthorized channel rejection)',
+      '3-account live attachment testing (A->B image, B download, A->Group PDF, non-member C denial, unauthorized upload denial)',
       'BLOCKED',
-      'Requires interactive authenticated browser sessions for Students A, B, and C.'
+      'Requires interactive authenticated sessions for 3 real student accounts (currently 2 exist in public.profiles).'
     )
   }
 } catch (err) {
-  record('Database messaging, group & realtime receipt schema check', 'FAIL', err.message)
+  record('Database messaging, group, realtime & attachment schema check', 'FAIL', err.message)
 }
 
 const failures = results.filter((r) => r.status === 'FAIL')

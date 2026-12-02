@@ -161,6 +161,7 @@ CREATE POLICY "Participants can update own read state"
   WITH CHECK (
     auth.uid() IS NOT NULL
     AND auth.uid() = user_id
+    AND public.is_conversation_participant(conversation_id, auth.uid())
   );
 
 -- Messages: Only authenticated participants can read messages in their conversations

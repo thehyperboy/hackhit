@@ -8,7 +8,7 @@
  * - #FFFFFF Crisp White
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   AlertCircle,
@@ -17,9 +17,12 @@ import {
   Check,
   CheckCheck,
   Clock,
+  ExternalLink,
+  FileText,
   Loader2,
   MessageSquare,
   Newspaper,
+  Paperclip,
   RefreshCw,
   Search,
   Send,
@@ -35,28 +38,37 @@ import { TopNav } from './TopNav'
 import { StudentProfileModal } from './StudentProfileModal'
 import { CreateGroupModal } from './CreateGroupModal'
 import { GroupInfoModal } from './GroupInfoModal'
+import { ChatAttachmentPreview } from './ChatAttachmentPreview'
 import { ensureProfileExists, normalizeUuid, type Profile } from '../lib/community'
 import {
   acknowledgeConversationDelivered,
   acknowledgeInboxDelivery,
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  CHAT_ATTACHMENTS_BUCKET,
   computeMessageDeliveryReceipt,
   createMessageNonce,
+  deleteOrphanChatAttachment,
   deriveStudentHandle,
   fetchConversationMessages,
   fetchConversationReceipts,
   fetchGroupMembers,
   fetchInboxConversations,
+  fetchMessageWithAttachments,
   filterConversations,
+  formatAttachmentSize,
   formatInboxTimestamp,
   formatMessageTime,
   markConversationRead,
   mergeMessageChronologically,
   searchRegisteredStudents,
+  sendAttachmentMessage,
   sendDirectMessage,
   startDirectConversation,
   subscribeToCampusPresence,
   subscribeToConversationRealtime,
   subscribeToInboxSummaryRealtime,
+  uploadChatAttachment,
+  validateChatAttachment,
   type GroupMember,
   type InboxConversation,
   type InboxMessage,
@@ -79,6 +91,16 @@ export interface CommunityInboxProps {
   onNavigateToLogin: (redirect?: string) => void
   onNavigateToSignup: () => void
   onSignOut: () => void
+}
+
+interface PendingAttachmentDraft {
+  file: File
+  normalizedMime: string
+  kind: 'image' | 'document'
+  localPreviewUrl: string | null
+  progress: number
+  status: 'ready' | 'uploading' | 'failed'
+  error: string | null
 }
 
 function getInitial(name: string | null | undefined): string {
@@ -145,6 +167,15 @@ export function CommunityInbox({
 
   const [draft, setDraft] = useState<string>('')
   const [sendError, setSendError] = useState<string | null>(null)
+  const [pendingAttachment, setPendingAttachment] =
+    useState<PendingAttachmentDraft | null>(null)
+  const [optimisticPreviewByNonce, setOptimisticPreviewByNonce] = useState<
+    Record<string, string>
+  >({})
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string
+    fileName: string
+  } | null>(null)
 
   const [summaryRealtimeStatus, setSummaryRealtimeStatus] =
     useState<InboxRealtimeStatus>('connecting')
@@ -178,6 +209,8 @@ export function CommunityInbox({
   const activeGroupMembersRef = useRef<Record<string, GroupMember>>({})
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const composerInputRef = useRef<HTMLInputElement | null>(null)
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadAbortRef = useRef<(() => void) | null>(null)
   const handledInitialPeerRef = useRef<string | null>(null)
   const sendTypingRef = useRef<((isTyping: boolean) => void) | null>(null)
   const lastTypingSentAtRef = useRef<number>(0)
@@ -487,6 +520,19 @@ export function CommunityInbox({
           senderAvatarUrl: incoming.senderAvatarUrl || cachedSender?.avatarUrl || null,
         }
         setMessages((prev) => mergeMessageChronologically(prev, enriched))
+        if (
+          incoming.hasAttachment &&
+          (!incoming.attachments || incoming.attachments.length === 0)
+        ) {
+          void fetchMessageWithAttachments(incoming.id).then((hydrated) => {
+            if (
+              hydrated &&
+              selectedConversationIdRef.current === hydrated.conversationId
+            ) {
+              setMessages((prev) => mergeMessageChronologically(prev, hydrated))
+            }
+          })
+        }
         setTypingUsers((prev) => {
           if (!prev[incoming.senderId]) return prev
           const next = { ...prev }
@@ -665,12 +711,27 @@ export function CommunityInbox({
     return `${active.length} students are typing...`
   }, [typingUsers])
 
+  const clearPendingAttachment = useCallback(() => {
+    uploadAbortRef.current?.()
+    uploadAbortRef.current = null
+    setPendingAttachment((prev) => {
+      if (prev?.localPreviewUrl && prev.localPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.localPreviewUrl)
+      }
+      return null
+    })
+    if (attachmentInputRef.current) {
+      attachmentInputRef.current.value = ''
+    }
+  }, [])
+
   const handleSelectConversation = (conversationId: string) => {
     if (typingStopTimerRef.current !== null) {
       window.clearTimeout(typingStopTimerRef.current)
       typingStopTimerRef.current = null
     }
     sendTypingRef.current?.(false)
+    clearPendingAttachment()
     setTypingUsers({})
     setActiveReceipts([])
     setSelectedConversationId(conversationId)
@@ -855,12 +916,184 @@ export function CommunityInbox({
     })
   }
 
+  const handleAttachmentFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const check = validateChatAttachment(file)
+    if (!check.valid || !check.kind) {
+      setSendError(check.error || 'Unsupported attachment.')
+      if (attachmentInputRef.current) {
+        attachmentInputRef.current.value = ''
+      }
+      return
+    }
+
+    setSendError(null)
+    setPendingAttachment((prev) => {
+      if (prev?.localPreviewUrl && prev.localPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(prev.localPreviewUrl)
+      }
+      return {
+        file,
+        normalizedMime: check.normalizedMime,
+        kind: check.kind as 'image' | 'document',
+        localPreviewUrl: check.kind === 'image' ? URL.createObjectURL(file) : null,
+        progress: 0,
+        status: 'ready',
+        error: null,
+      }
+    })
+
+    if (attachmentInputRef.current) {
+      attachmentInputRef.current.value = ''
+    }
+  }
+
+  const sendAttachmentAttempt = async (
+    conversationId: string,
+    attachmentDraft: PendingAttachmentDraft,
+    captionText: string,
+    nonce: string
+  ) => {
+    if (!currentUserId) return
+
+    const previewBlobUrl = attachmentDraft.localPreviewUrl
+    if (previewBlobUrl) {
+      setOptimisticPreviewByNonce((prev) => ({ ...prev, [nonce]: previewBlobUrl }))
+    }
+
+    const optimisticAttachmentMsg: InboxMessage = {
+      id: `optimistic:${nonce}`,
+      conversationId,
+      senderId: currentUserId,
+      senderName: currentUserProfile?.full_name || null,
+      senderAvatarUrl: currentUserProfile?.avatar_url || null,
+      content: captionText,
+      hasAttachment: true,
+      attachments: [
+        {
+          id: `optimistic-att:${nonce}`,
+          messageId: `optimistic:${nonce}`,
+          conversationId,
+          uploaderId: currentUserId,
+          fileName: attachmentDraft.file.name,
+          mimeType: attachmentDraft.normalizedMime,
+          fileSize: attachmentDraft.file.size,
+          storageBucket: CHAT_ATTACHMENTS_BUCKET,
+          storagePath: '',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      clientNonce: nonce,
+      createdAt: new Date().toISOString(),
+      optimisticStatus: 'sending',
+      optimisticError: null,
+    }
+
+    setMessages((prev) => mergeMessageChronologically(prev, optimisticAttachmentMsg))
+    setPendingAttachment((prev) =>
+      prev ? { ...prev, status: 'uploading', progress: 0, error: null } : null
+    )
+
+    const uploadRes = await uploadChatAttachment({
+      conversationId,
+      file: attachmentDraft.file,
+      onProgress: (pct) => {
+        setPendingAttachment((prev) =>
+          prev ? { ...prev, progress: pct } : null
+        )
+      },
+      registerAbort: (abortFn) => {
+        uploadAbortRef.current = abortFn
+      },
+    })
+    uploadAbortRef.current = null
+
+    if (uploadRes.cancelled) {
+      setMessages((prev) => prev.filter((m) => m.clientNonce !== nonce))
+      setPendingAttachment((prev) =>
+        prev ? { ...prev, status: 'ready', progress: 0, error: 'Upload cancelled.' } : null
+      )
+      return
+    }
+
+    if (uploadRes.error || !uploadRes.storagePath) {
+      const uploadErrMsg = uploadRes.error || 'Attachment upload failed.'
+      setMessages((prev) => prev.filter((m) => m.clientNonce !== nonce))
+      setPendingAttachment((prev) =>
+        prev ? { ...prev, status: 'failed', error: uploadErrMsg } : null
+      )
+      setSendError(uploadErrMsg)
+      return
+    }
+
+    const persistRes = await sendAttachmentMessage({
+      conversationId,
+      caption: captionText,
+      clientNonce: nonce,
+      fileName: uploadRes.fileName,
+      mimeType: uploadRes.mimeType,
+      fileSize: uploadRes.fileSize,
+      storagePath: uploadRes.storagePath,
+    })
+
+    if (persistRes.error || !persistRes.message) {
+      // Clean up orphaned file in Storage whenever message record creation fails
+      await deleteOrphanChatAttachment(uploadRes.storagePath)
+      const saveErrMsg = persistRes.error || 'Could not save attachment message.'
+      setMessages((prev) => prev.filter((m) => m.clientNonce !== nonce))
+      setPendingAttachment((prev) =>
+        prev ? { ...prev, status: 'failed', error: saveErrMsg } : null
+      )
+      setSendError(saveErrMsg)
+      return
+    }
+
+    const savedMessage = persistRes.message
+    setMessages((prev) => mergeMessageChronologically(prev, savedMessage))
+    setPendingAttachment(null)
+    if (previewBlobUrl && previewBlobUrl.startsWith('blob:')) {
+      window.setTimeout(() => URL.revokeObjectURL(previewBlobUrl), 3000)
+    }
+    setOptimisticPreviewByNonce((prev) => {
+      if (!prev[nonce]) return prev
+      const next = { ...prev }
+      delete next[nonce]
+      return next
+    })
+    void refreshReceipts(conversationId)
+
+    const previewLabel = savedMessage.content.trim()
+      ? `Attachment: ${savedMessage.content.trim().slice(0, 100)}`
+      : `Attachment: ${uploadRes.fileName}`
+
+    setConversations((prev) => {
+      const updated = prev.map((c) =>
+        c.conversationId === conversationId
+          ? {
+              ...c,
+              lastMessageAt: savedMessage.createdAt,
+              lastMessagePreview: previewLabel.slice(0, 120),
+              unreadCount: 0,
+            }
+          : c
+      )
+      return updated.sort((a, b) => {
+        const aTime = new Date(a.lastMessageAt || a.createdAt).getTime()
+        const bTime = new Date(b.lastMessageAt || b.createdAt).getTime()
+        return bTime - aTime
+      })
+    })
+  }
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedConversationId || !currentUserId) return
+    if (pendingAttachment?.status === 'uploading') return
 
     const trimmed = draft.trim()
-    if (!trimmed) return
+    if (!trimmed && !pendingAttachment) return
 
     if (typingStopTimerRef.current !== null) {
       window.clearTimeout(typingStopTimerRef.current)
@@ -871,6 +1104,17 @@ export function CommunityInbox({
 
     setDraft('')
     const nonce = createMessageNonce()
+
+    if (pendingAttachment) {
+      await sendAttachmentAttempt(
+        selectedConversationId,
+        pendingAttachment,
+        trimmed,
+        nonce
+      )
+      return
+    }
+
     await submitMessageAttempt(selectedConversationId, trimmed, nonce)
   }
 
@@ -1595,9 +1839,28 @@ export function CommunityInbox({
                                   : 'bg-[#fffef8] text-[#050505] rounded-bl-sm'
                               } ${msg.optimisticStatus === 'sending' ? 'opacity-85' : ''}`}
                             >
-                              <p className="whitespace-pre-wrap break-words text-sm font-medium leading-relaxed text-[#050505]">
-                                {msg.content}
-                              </p>
+                              {msg.attachments &&
+                                msg.attachments.map((att) => (
+                                  <ChatAttachmentPreview
+                                    key={att.id}
+                                    attachment={att}
+                                    localPreviewUrl={
+                                      msg.clientNonce
+                                        ? optimisticPreviewByNonce[msg.clientNonce] || null
+                                        : null
+                                    }
+                                    isOptimistic={Boolean(msg.optimisticStatus)}
+                                    onOpenImageLightbox={(url, fileName) =>
+                                      setLightboxImage({ url, fileName })
+                                    }
+                                  />
+                                ))}
+
+                              {msg.content.trim().length > 0 && (
+                                <p className="whitespace-pre-wrap break-words text-sm font-medium leading-relaxed text-[#050505]">
+                                  {msg.content}
+                                </p>
+                              )}
                               <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] font-bold text-[#050505]/75">
                                 <span>{formatMessageTime(msg.createdAt)}</span>
                                 {isMine && receipt && (
@@ -1701,28 +1964,145 @@ export function CommunityInbox({
                       </div>
                     )}
 
-                    <form onSubmit={handleSendMessage} className="flex items-center gap-2.5">
+                    {pendingAttachment && (
+                      <div className="mb-2.5 rounded-2xl border-[2px] border-[#050505] bg-[#E9E7D8]/75 p-2.5 text-[#050505]">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {pendingAttachment.localPreviewUrl ? (
+                              <img
+                                src={pendingAttachment.localPreviewUrl}
+                                alt={pendingAttachment.file.name}
+                                className="h-11 w-11 shrink-0 rounded-xl border-[1.5px] border-[#050505] object-cover bg-[#FFFFFF]"
+                              />
+                            ) : (
+                              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-[1.5px] border-[#050505] bg-[#F5F04A] text-[#050505]">
+                                <FileText size={18} />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-black text-[#050505]">
+                                {pendingAttachment.file.name}
+                              </p>
+                              <p className="text-[11px] font-semibold text-[#050505]/70">
+                                {formatAttachmentSize(pendingAttachment.file.size)}
+                                {pendingAttachment.status === 'uploading' &&
+                                  ` • Uploading ${pendingAttachment.progress}%`}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {pendingAttachment.status === 'failed' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!selectedConversationId) return
+                                  void sendAttachmentAttempt(
+                                    selectedConversationId,
+                                    pendingAttachment,
+                                    draft.trim(),
+                                    createMessageNonce()
+                                  )
+                                }}
+                                className={`${BTN_BLACK} px-2.5 py-1 text-[10px]`}
+                              >
+                                <RefreshCw size={11} />
+                                <span>Retry</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={clearPendingAttachment}
+                              aria-label={
+                                pendingAttachment.status === 'uploading'
+                                  ? 'Cancel upload'
+                                  : 'Remove attachment'
+                              }
+                              className={`${BTN_WHITE} px-2.5 py-1 text-[10px]`}
+                            >
+                              <X size={12} />
+                              <span>
+                                {pendingAttachment.status === 'uploading'
+                                  ? 'Cancel'
+                                  : 'Remove'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {pendingAttachment.status === 'uploading' && (
+                          <div className="mt-2 h-2 w-full overflow-hidden rounded-full border border-[#050505] bg-[#FFFFFF]">
+                            <div
+                              className="h-full bg-[#050505] transition-all duration-150"
+                              style={{ width: `${pendingAttachment.progress}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                      <input
+                        ref={attachmentInputRef}
+                        type="file"
+                        accept={[
+                          '.jpg',
+                          '.jpeg',
+                          '.png',
+                          '.webp',
+                          '.pdf',
+                          '.txt',
+                          '.csv',
+                          '.docx',
+                          '.xlsx',
+                          '.pptx',
+                          ...ALLOWED_ATTACHMENT_MIME_TYPES,
+                        ].join(',')}
+                        onChange={handleAttachmentFileSelect}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={pendingAttachment?.status === 'uploading'}
+                        onClick={() => attachmentInputRef.current?.click()}
+                        title="Attach image, PDF, or document (max 10 MB)"
+                        aria-label="Attach file"
+                        className={`${BTN_WHITE} h-10 w-10 p-0 shrink-0`}
+                      >
+                        <Paperclip size={16} />
+                      </button>
                       <input
                         ref={composerInputRef}
                         type="text"
                         maxLength={2000}
                         value={draft}
                         onChange={(e) => handleDraftChange(e.target.value)}
-                        placeholder={`Message ${
-                          selectedConversation.type === 'group'
-                            ? selectedConversation.title || 'group'
-                            : selectedConversation.otherUser?.fullName || 'student'
-                        }...`}
+                        placeholder={
+                          pendingAttachment
+                            ? 'Add an optional caption...'
+                            : `Message ${
+                                selectedConversation.type === 'group'
+                                  ? selectedConversation.title || 'group'
+                                  : selectedConversation.otherUser?.fullName || 'student'
+                              }...`
+                        }
                         aria-label="Message input"
                         className="flex-1 min-w-0 rounded-full border-[2px] border-[#050505] bg-[#E9E7D8]/70 px-4 py-2.5 text-sm font-medium text-[#050505] placeholder:text-[#050505]/50 focus:bg-[#FFFFFF] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        disabled={!draft.trim()}
+                        disabled={
+                          pendingAttachment?.status === 'uploading' ||
+                          (!draft.trim() && !pendingAttachment)
+                        }
                         aria-label="Send message"
                         className={`${BTN_BLACK} px-4 sm:px-5 py-2.5 text-xs shrink-0`}
                       >
-                        <Send size={15} />
+                        {pendingAttachment?.status === 'uploading' ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <Send size={15} />
+                        )}
                         <span className="hidden sm:inline">Send</span>
                       </button>
                     </form>
@@ -1909,6 +2289,52 @@ export function CommunityInbox({
             }
           }}
         />
+      )}
+
+      {/* PRIVATE IMAGE LIGHTBOX */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.fileName}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] rounded-[24px] border-[2.5px] border-[#050505] bg-[#fffef8] p-3 sm:p-4 shadow-[8px_8px_0_#050505] flex flex-col gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="truncate text-xs sm:text-sm font-black text-[#050505]">
+                {lightboxImage.fileName}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={lightboxImage.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`${BTN_WHITE} px-3 py-1 text-[11px]`}
+                >
+                  <ExternalLink size={12} />
+                  <span>Open Tab</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxImage(null)}
+                  aria-label="Close image preview"
+                  className={`${BTN_BLACK} h-8 w-8 p-0`}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.fileName}
+              className="max-h-[75vh] w-auto object-contain rounded-xl border-[2px] border-[#050505] bg-[#E9E7D8]"
+            />
+          </div>
+        </div>
       )}
     </div>
   )
