@@ -38,6 +38,7 @@ export interface TopNavProps {
     | 'landing'
     | 'explore'
     | 'community'
+    | 'feed'
     | 'hackathons'
     | 'hackathon-details'
     | 'hackathon-register'
@@ -226,7 +227,7 @@ export function TopNav({
             <NavIconItem
               label="Community"
               href="#community"
-              isActive={currentView === 'community'}
+              isActive={currentView === 'community' || currentView === 'feed'}
               onClick={onNavigateToCommunity}
             >
               <Users size={18} />
@@ -410,14 +411,16 @@ export function TopNav({
                   onNavigateToCommunity()
                 }}
                 className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors cursor-pointer ${
-                  currentView === 'community'
+                  currentView === 'community' || currentView === 'feed'
                     ? 'bg-[#F5F04A] text-[#050505] font-extrabold shadow-[2px_2px_0_#fff]'
                     : 'text-[#E9E7D8] hover:bg-[#F5F04A] hover:text-[#050505]'
                 }`}
               >
                 <Users size={18} />
-                <span>Community Feed</span>
-                {currentView === 'community' && <span className="text-xs ml-auto">● Active</span>}
+                <span>Community</span>
+                {(currentView === 'community' || currentView === 'feed') && (
+                  <span className="text-xs ml-auto">● Active</span>
+                )}
               </a>
 
               {/* My Profile */}
@@ -581,13 +584,13 @@ export function TopNav({
             type="button"
             onClick={onNavigateToCommunity}
             className={`flex flex-col items-center justify-center min-w-[52px] min-h-[44px] py-1 px-1.5 rounded-xl transition-all cursor-pointer ${
-              currentView === 'community'
+              currentView === 'community' || currentView === 'feed'
                 ? 'bg-[#F5F04A] text-[#050505] font-black shadow-[1.5px_1.5px_0_#fff]'
                 : 'text-[#E9E7D8]/80 hover:text-[#F5F04A]'
             }`}
           >
             <Users size={18} />
-            <span className="text-[10px] mt-0.5 tracking-tight font-bold">Feed</span>
+            <span className="text-[10px] mt-0.5 tracking-tight font-bold">Community</span>
           </button>
 
           {/* Profile */}

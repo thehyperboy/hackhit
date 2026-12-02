@@ -31,6 +31,7 @@ import { CreatePostComposer } from './CreatePostComposer'
 import { StudentProfileModal } from './StudentProfileModal'
 import { TopNav } from './TopNav'
 import {
+  BTN_BLACK,
   BTN_WHITE,
   BTN_YELLOW,
   FILTER_PILL_BLACK_ACTIVE,
@@ -43,6 +44,7 @@ interface CommunityFeedProps {
   onNavigateToLogin: (redirect?: string) => void
   onNavigateToSignup: () => void
   onSignOut: () => void
+  onNavigateToInbox?: () => void
   onNavigateToHackathons?: () => void
   onNavigateToMyRegistrations?: () => void
   onNavigateToProfile?: (id?: string) => void
@@ -55,6 +57,7 @@ export function CommunityFeed({
   onNavigateToLogin,
   onNavigateToSignup,
   onSignOut,
+  onNavigateToInbox,
   onNavigateToHackathons,
   onNavigateToMyRegistrations,
   onNavigateToProfile,
@@ -293,14 +296,14 @@ export function CommunityFeed({
     <div className="community-feed-view min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
       {/* Topbar navigation */}
       <TopNav
-        currentView="community"
+        currentView="feed"
         session={session}
         userDisplayName={userProfile?.full_name}
         onNavigateToHome={onNavigateToHome}
-        onNavigateToCommunity={() => {}}
+        onNavigateToCommunity={onNavigateToInbox || (() => { window.location.hash = '#community' })}
         onNavigateToHackathons={onNavigateToHackathons || (() => { window.location.hash = '#hackathons' })}
         onNavigateToMyRegistrations={onNavigateToMyRegistrations}
-        onNavigateToLogin={() => onNavigateToLogin('community')}
+        onNavigateToLogin={() => onNavigateToLogin('feed')}
         onNavigateToSignup={onNavigateToSignup}
         onSignOut={onSignOut}
         onNavigateToProfile={onNavigateToProfile || handleOpenMyProfile}
@@ -330,7 +333,17 @@ export function CommunityFeed({
               </div>
 
               {/* Quick Actions */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onNavigateToInbox || (() => { window.location.hash = '#community' })}
+                  className={`min-h-[38px] px-4 text-xs ${BTN_BLACK}`}
+                  title="Open Campus Direct Messages"
+                >
+                  <MessageSquare size={13} />
+                  <span>Inbox</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => loadPosts(true)}

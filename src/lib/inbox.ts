@@ -1,0 +1,1497 @@
+/**
+ * HackhIt — Phase 10, Step 10.1: Community Direct Messaging Service Layer
+ *
+ * Provides typed operations for 1:1 student conversations and real-time messages
+ * backed by Supabase PostgreSQL, Row-Level Security (RLS), and Supabase Realtime.
+ *
+ * Security invariants:
+ * - Requires an authenticated Supabase session; never exposes private messages publicly.
+ * - Sender identity is always derived from `supabase.auth.getUser()` on the client and
+ *   enforced by `auth.uid() = sender_id` RLS policy on the server.
+ * - Direct conversations are created atomically via `get_or_create_direct_conversation`.
+ * - Duplicate submissions are prevented via client in-flight guards + `client_nonce`
+ *   database uniqueness constraint.
+ */
+
+import { getSupabase, isSupabaseConfigured } from './supabase'
+import { isSchemaPendingError, normalizeUuid, uploadPostMedia } from './community'
+
+export type ConversationType = 'direct' | 'group'
+export type ParticipantRole = 'admin' | 'member'
+
+export interface InboxPeer {
+  id: string
+  fullName: string
+  avatarUrl: string | null
+  university: string | null
+}
+
+export interface InboxConversation {
+  conversationId: string
+  type: ConversationType
+  title: string | null
+  avatarUrl: string | null
+  createdBy: string | null
+  myRole: ParticipantRole
+  memberCount: number
+  lastMessageAt: string | null
+  lastMessagePreview: string | null
+  createdAt: string
+  lastReadAt: string
+  unreadCount: number
+  otherUser: InboxPeer | null
+}
+
+export interface GroupMember {
+  userId: string
+  fullName: string
+  avatarUrl: string | null
+  university: string | null
+  role: ParticipantRole
+  joinedAt: string
+}
+
+export interface InboxMessage {
+  id: string
+  conversationId: string
+  senderId: string
+  senderName: string | null
+  senderAvatarUrl: string | null
+  content: string
+  clientNonce: string | null
+  createdAt: string
+  optimisticStatus?: 'sending' | 'failed'
+  optimisticError?: string | null
+}
+
+export interface ParticipantReceipt {
+  userId: string
+  fullName: string
+  avatarUrl: string | null
+  lastDeliveredAt: string | null
+  lastReadAt: string
+  joinedAt: string
+}
+
+export type MessageDeliveryState = 'sending' | 'failed' | 'sent' | 'delivered' | 'read'
+
+export interface MessageDeliveryReceiptInfo {
+  state: MessageDeliveryState
+  readBy: ParticipantReceipt[]
+  deliveredTo: ParticipantReceipt[]
+  totalRecipients: number
+}
+
+export type InboxRealtimeStatus =
+  | 'connecting'
+  | 'subscribed'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'unavailable'
+  | 'closed'
+
+export interface TypingUserInfo {
+  userId: string
+  fullName: string
+  expiresAt: number
+}
+
+interface RawParticipantReceiptRow {
+  user_id: string
+  full_name: string | null
+  avatar_url: string | null
+  last_delivered_at: string | null
+  last_read_at: string
+  joined_at: string
+}
+
+interface RawInboxConversationRow {
+  conversation_id: string
+  type: ConversationType
+  title: string | null
+  avatar_url?: string | null
+  created_by?: string | null
+  my_role?: ParticipantRole | null
+  member_count?: number | null
+  last_message_at: string | null
+  last_message_preview: string | null
+  created_at: string
+  last_read_at: string
+  unread_count: number | null
+  other_user_id: string | null
+  other_full_name: string | null
+  other_avatar_url: string | null
+  other_university: string | null
+}
+
+interface RawSenderProfile {
+  id: string
+  full_name: string | null
+  avatar_url: string | null
+}
+
+interface RawMessageRow {
+  id: string
+  conversation_id: string
+  sender_id: string
+  content: string
+  client_nonce: string | null
+  created_at: string
+  sender?: RawSenderProfile | RawSenderProfile[] | null
+}
+
+interface RawStudentRow {
+  id: string
+  full_name: string | null
+  avatar_url: string | null
+  university: string | null
+}
+
+interface RawGroupMemberRow {
+  user_id: string
+  full_name: string | null
+  avatar_url: string | null
+  university: string | null
+  role: string
+  joined_at: string
+}
+
+function isMissingInboxObjectError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  if (isSchemaPendingError(err)) return true
+  const e = err as { code?: string; message?: string; status?: number }
+  const code = e.code || ''
+  const msg = (e.message || '').toLowerCase()
+  return (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    (e.status === 404 && msg.includes('could not find the function'))
+  )
+}
+
+function mapConversationRow(row: RawInboxConversationRow): InboxConversation {
+  const convType: ConversationType = row.type === 'group' ? 'group' : 'direct'
+  return {
+    conversationId: row.conversation_id,
+    type: convType,
+    title: row.title || null,
+    avatarUrl: row.avatar_url || null,
+    createdBy: row.created_by || null,
+    myRole: row.my_role === 'admin' ? 'admin' : 'member',
+    memberCount: Math.max(
+      1,
+      Number(row.member_count ?? (convType === 'direct' ? 2 : 1))
+    ),
+    lastMessageAt: row.last_message_at || null,
+    lastMessagePreview: row.last_message_preview || null,
+    createdAt: row.created_at,
+    lastReadAt: row.last_read_at,
+    unreadCount: Math.max(0, Number(row.unread_count ?? 0)),
+    otherUser: row.other_user_id
+      ? {
+          id: row.other_user_id,
+          fullName: (row.other_full_name || '').trim() || 'Campus Student',
+          avatarUrl: row.other_avatar_url || null,
+          university: row.other_university ? row.other_university.trim() : null,
+        }
+      : null,
+  }
+}
+
+function mapMessageRow(row: RawMessageRow): InboxMessage {
+  const senderObj = Array.isArray(row.sender) ? row.sender[0] : row.sender
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderId: row.sender_id,
+    senderName: senderObj?.full_name ? senderObj.full_name.trim() : null,
+    senderAvatarUrl: senderObj?.avatar_url || null,
+    content: row.content,
+    clientNonce: row.client_nonce || null,
+    createdAt: row.created_at,
+  }
+}
+
+/**
+ * Formats a compact lowercase handle derived from a student's registered name.
+ */
+export function deriveStudentHandle(fullName: string | null | undefined): string {
+  const slug = (fullName || 'student')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 24)
+  return `@${slug || 'student'}`
+}
+
+/**
+ * Generates a unique client idempotency token for message submission.
+ */
+export function createMessageNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/**
+ * Merges an incoming or newly sent message into an existing chronological list,
+ * deduplicating by `id` or `clientNonce`, reconciling optimistic items in place
+ * when confirmed DB records arrive, and preserving ascending `(createdAt, id)` order.
+ */
+export function mergeMessageChronologically(
+  existing: InboxMessage[],
+  incoming: InboxMessage
+): InboxMessage[] {
+  const matchIdx = existing.findIndex(
+    (m) =>
+      m.id === incoming.id ||
+      (incoming.clientNonce !== null &&
+        m.clientNonce !== null &&
+        m.clientNonce === incoming.clientNonce)
+  )
+
+  if (matchIdx !== -1) {
+    const current = existing[matchIdx]
+    const currentIsOptimistic = Boolean(current.optimisticStatus)
+    const incomingIsConfirmed = !incoming.optimisticStatus
+
+    // Reconcile optimistic message with confirmed DB row
+    if (currentIsOptimistic && incomingIsConfirmed) {
+      const next = [...existing]
+      next[matchIdx] = {
+        ...incoming,
+        senderName: incoming.senderName || current.senderName,
+        senderAvatarUrl: incoming.senderAvatarUrl || current.senderAvatarUrl,
+      }
+      return next.sort((a, b) => {
+        const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+        if (timeDiff !== 0) return timeDiff
+        return a.id.localeCompare(b.id)
+      })
+    }
+
+    // Both optimistic (e.g., retry updating status from 'failed' -> 'sending')
+    if (currentIsOptimistic && incoming.optimisticStatus) {
+      const next = [...existing]
+      next[matchIdx] = incoming
+      return next
+    }
+
+    // Both confirmed: enrich missing sender metadata if newly available without duplicating
+    if (!currentIsOptimistic && incomingIsConfirmed) {
+      if (
+        (!current.senderName && incoming.senderName) ||
+        (!current.senderAvatarUrl && incoming.senderAvatarUrl)
+      ) {
+        const next = [...existing]
+        next[matchIdx] = {
+          ...current,
+          senderName: current.senderName || incoming.senderName,
+          senderAvatarUrl: current.senderAvatarUrl || incoming.senderAvatarUrl,
+        }
+        return next
+      }
+      return existing
+    }
+
+    return existing
+  }
+
+  return [...existing, incoming].sort((a, b) => {
+    const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    if (timeDiff !== 0) return timeDiff
+    return a.id.localeCompare(b.id)
+  })
+}
+
+/**
+ * Computes accurate Sent / Delivered / Read receipt state for an outgoing message
+ * from persisted recipient participant pointers (never assumes read or delivered on send).
+ */
+export function computeMessageDeliveryReceipt(
+  message: InboxMessage,
+  currentUserId: string,
+  receipts: ParticipantReceipt[]
+): MessageDeliveryReceiptInfo {
+  if (message.optimisticStatus === 'sending') {
+    return { state: 'sending', readBy: [], deliveredTo: [], totalRecipients: 0 }
+  }
+  if (message.optimisticStatus === 'failed') {
+    return { state: 'failed', readBy: [], deliveredTo: [], totalRecipients: 0 }
+  }
+
+  const msgMs = new Date(message.createdAt).getTime()
+  const eligibleRecipients = receipts.filter((r) => {
+    if (r.userId === currentUserId) return false
+    const joinedMs = new Date(r.joinedAt).getTime()
+    return Number.isNaN(joinedMs) || Number.isNaN(msgMs) || joinedMs <= msgMs + 1000
+  })
+
+  if (eligibleRecipients.length === 0) {
+    return { state: 'sent', readBy: [], deliveredTo: [], totalRecipients: 0 }
+  }
+
+  const readBy = eligibleRecipients.filter((r) => {
+    const readMs = new Date(r.lastReadAt).getTime()
+    return !Number.isNaN(readMs) && readMs >= msgMs
+  })
+
+  const deliveredTo = eligibleRecipients.filter((r) => {
+    if (!r.lastDeliveredAt) return false
+    const delivMs = new Date(r.lastDeliveredAt).getTime()
+    return !Number.isNaN(delivMs) && delivMs >= msgMs
+  })
+
+  if (readBy.length > 0) {
+    return {
+      state: 'read',
+      readBy,
+      deliveredTo,
+      totalRecipients: eligibleRecipients.length,
+    }
+  }
+
+  if (deliveredTo.length > 0) {
+    return {
+      state: 'delivered',
+      readBy: [],
+      deliveredTo,
+      totalRecipients: eligibleRecipients.length,
+    }
+  }
+
+  return {
+    state: 'sent',
+    readBy: [],
+    deliveredTo: [],
+    totalRecipients: eligibleRecipients.length,
+  }
+}
+
+const DEFAULT_PRESENCE_STALE_MS = 120_000
+
+/**
+ * Extracts active, non-stale online user IDs from a Supabase Realtime Presence state map.
+ */
+export function extractActiveOnlineUserIds(
+  presenceState: Record<string, Array<{ user_id?: string; online_at?: string }>>,
+  nowMs: number = Date.now(),
+  staleWindowMs: number = DEFAULT_PRESENCE_STALE_MS
+): Set<string> {
+  const online = new Set<string>()
+
+  for (const entries of Object.values(presenceState || {})) {
+    if (!Array.isArray(entries)) continue
+    for (const item of entries) {
+      const validId = normalizeUuid(item?.user_id)
+      if (!validId) continue
+      if (item?.online_at) {
+        const ts = Date.parse(item.online_at)
+        if (!Number.isNaN(ts) && nowMs - ts > staleWindowMs) {
+          continue
+        }
+      }
+      online.add(validId)
+    }
+  }
+
+  return online
+}
+
+/**
+ * Filters inbox conversations by peer name, university, title, or last message preview.
+ */
+export function filterConversations(
+  conversations: InboxConversation[],
+  query: string
+): InboxConversation[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return conversations
+
+  return conversations.filter((conv) => {
+    const nameMatch = (conv.otherUser?.fullName || '').toLowerCase().includes(q)
+    const uniMatch = (conv.otherUser?.university || '').toLowerCase().includes(q)
+    const titleMatch = (conv.title || '').toLowerCase().includes(q)
+    const previewMatch = (conv.lastMessagePreview || '').toLowerCase().includes(q)
+    return nameMatch || uniMatch || titleMatch || previewMatch
+  })
+}
+
+/**
+ * Formats conversation sidebar timestamp concisely (Instagram DM style).
+ */
+export function formatInboxTimestamp(isoDate: string | null): string {
+  if (!isoDate) return ''
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const diffSeconds = Math.floor((Date.now() - date.getTime()) / 1000)
+  if (diffSeconds < 60) return 'Now'
+  const diffMins = Math.floor(diffSeconds / 60)
+  if (diffMins < 60) return `${diffMins}m`
+  const diffHours = Math.floor(diffMins / 60)
+  if (diffHours < 24) return `${diffHours}h`
+  const diffDays = Math.floor(diffHours / 24)
+  if (diffDays === 1) return '1d'
+  if (diffDays < 7) return `${diffDays}d`
+
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+/**
+ * Formats individual message bubble timestamp (e.g., 10:42 AM).
+ */
+export function formatMessageTime(isoDate: string): string {
+  const date = new Date(isoDate)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+/**
+ * Fetches all conversations for the authenticated student ordered by newest activity.
+ */
+export async function fetchInboxConversations(options?: {
+  signal?: AbortSignal
+}): Promise<{
+  conversations: InboxConversation[]
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  if (!isSupabaseConfigured()) {
+    return {
+      conversations: [],
+      error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local.',
+      isPendingSchema: false,
+    }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        conversations: [],
+        error: 'Please sign in to access your Community Inbox.',
+        isPendingSchema: false,
+      }
+    }
+
+    let query = supabase.rpc('get_my_inbox_conversations')
+    if (options?.signal) {
+      query = query.abortSignal(options.signal)
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { conversations: [], error: null, isPendingSchema: true }
+      }
+      return { conversations: [], error: error.message, isPendingSchema: false }
+    }
+
+    const conversations = ((data || []) as RawInboxConversationRow[]).map(mapConversationRow)
+    return { conversations, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { conversations: [], error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Searches genuine registered student profiles (excluding the signed-in user).
+ */
+export async function searchRegisteredStudents(
+  searchQuery: string,
+  currentUserId?: string,
+  options?: { signal?: AbortSignal }
+): Promise<{ students: InboxPeer[]; error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { students: [], error: 'Backend client is not configured.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    let query = supabase
+      .from('profiles')
+      .select('id, full_name, avatar_url, university')
+      .order('full_name', { ascending: true })
+      .limit(50)
+
+    const validMe = normalizeUuid(currentUserId)
+    if (validMe) {
+      query = query.neq('id', validMe)
+    }
+
+    const trimmed = searchQuery.trim()
+    if (trimmed) {
+      const safePattern = `%${trimmed.replace(/[%_]/g, '')}%`
+      query = query.or(`full_name.ilike.${safePattern},university.ilike.${safePattern}`)
+    }
+
+    if (options?.signal) {
+      query = query.abortSignal(options.signal)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      return { students: [], error: error.message }
+    }
+
+    const students: InboxPeer[] = ((data || []) as RawStudentRow[]).map((row) => ({
+      id: row.id,
+      fullName: (row.full_name || '').trim() || 'Campus Student',
+      avatarUrl: row.avatar_url || null,
+      university: row.university ? row.university.trim() : null,
+    }))
+
+    return { students, error: null }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { students: [], error: msg }
+  }
+}
+
+/**
+ * Opens or creates a private 1:1 conversation with another registered student.
+ */
+export async function startDirectConversation(otherUserId: string): Promise<{
+  conversationId: string | null
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  const validPeerId = normalizeUuid(otherUserId)
+  if (!validPeerId) {
+    return {
+      conversationId: null,
+      error: 'Invalid student identifier.',
+      isPendingSchema: false,
+    }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        conversationId: null,
+        error: 'You must be signed in to start a private conversation.',
+        isPendingSchema: false,
+      }
+    }
+
+    if (authData.user.id === validPeerId) {
+      return {
+        conversationId: null,
+        error: 'You cannot start a direct conversation with yourself.',
+        isPendingSchema: false,
+      }
+    }
+
+    const { data, error } = await supabase.rpc('get_or_create_direct_conversation', {
+      p_other_user_id: validPeerId,
+    })
+
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { conversationId: null, error: null, isPendingSchema: true }
+      }
+      return { conversationId: null, error: error.message, isPendingSchema: false }
+    }
+
+    const conversationId = normalizeUuid(data)
+    if (!conversationId) {
+      return {
+        conversationId: null,
+        error: 'Unexpected conversation identifier returned by server.',
+        isPendingSchema: false,
+      }
+    }
+
+    return { conversationId, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { conversationId: null, error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Fetches chronological message history for an authorized conversation.
+ */
+export async function fetchConversationMessages(
+  conversationId: string,
+  options?: { signal?: AbortSignal }
+): Promise<{
+  messages: InboxMessage[]
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) {
+    return { messages: [], error: 'Invalid conversation ID.', isPendingSchema: false }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        messages: [],
+        error: 'Authentication required to read private messages.',
+        isPendingSchema: false,
+      }
+    }
+
+    let query = supabase
+      .from('messages')
+      .select(
+        'id, conversation_id, sender_id, content, client_nonce, created_at, sender:profiles(id, full_name, avatar_url)'
+      )
+      .eq('conversation_id', validConvId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+
+    if (options?.signal) {
+      query = query.abortSignal(options.signal)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { messages: [], error: null, isPendingSchema: true }
+      }
+      return { messages: [], error: error.message, isPendingSchema: false }
+    }
+
+    const messages = ((data || []) as RawMessageRow[]).map(mapMessageRow)
+    return { messages, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { messages: [], error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Persists a new text message to a conversation as the authenticated user.
+ * Enforces `client_nonce` idempotency to prevent duplicate submissions.
+ */
+export async function sendDirectMessage(
+  conversationId: string,
+  content: string,
+  clientNonce?: string
+): Promise<{
+  message: InboxMessage | null
+  error: string | null
+  isDuplicate?: boolean
+}> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) {
+    return { message: null, error: 'Invalid conversation selected.' }
+  }
+
+  const trimmed = content.trim()
+  if (!trimmed) {
+    return { message: null, error: 'Message cannot be empty.' }
+  }
+  if (trimmed.length > 4000) {
+    return { message: null, error: 'Message cannot exceed 4000 characters.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return { message: null, error: 'You must be signed in to send messages.' }
+    }
+
+    const nonce = clientNonce || createMessageNonce()
+
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({
+        conversation_id: validConvId,
+        sender_id: authData.user.id,
+        content: trimmed,
+        client_nonce: nonce,
+      })
+      .select(
+        'id, conversation_id, sender_id, content, client_nonce, created_at, sender:profiles(id, full_name, avatar_url)'
+      )
+      .single()
+
+    if (error) {
+      // Unique constraint violation on (conversation_id, sender_id, client_nonce)
+      if (error.code === '23505') {
+        const { data: existingRow } = await supabase
+          .from('messages')
+          .select(
+            'id, conversation_id, sender_id, content, client_nonce, created_at, sender:profiles(id, full_name, avatar_url)'
+          )
+          .eq('conversation_id', validConvId)
+          .eq('sender_id', authData.user.id)
+          .eq('client_nonce', nonce)
+          .maybeSingle()
+
+        return {
+          message: existingRow ? mapMessageRow(existingRow as RawMessageRow) : null,
+          error: null,
+          isDuplicate: true,
+        }
+      }
+      return { message: null, error: error.message }
+    }
+
+    return {
+      message: mapMessageRow(data as RawMessageRow),
+      error: null,
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { message: null, error: msg }
+  }
+}
+
+/**
+ * Updates the current user's read pointer for a conversation so unread badges clear.
+ */
+export async function markConversationRead(conversationId: string): Promise<void> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId || !isSupabaseConfigured()) return
+
+  try {
+    const supabase = getSupabase()
+    await supabase.rpc('mark_conversation_read', {
+      p_conversation_id: validConvId,
+    })
+  } catch {
+    // Non-critical read-receipt failure
+  }
+}
+
+/**
+ * Confirms to the server that the active recipient client received messages
+ * in a specific conversation without marking them as read.
+ */
+export async function acknowledgeConversationDelivered(
+  conversationId: string
+): Promise<void> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId || !isSupabaseConfigured()) return
+
+  try {
+    const supabase = getSupabase()
+    await supabase.rpc('acknowledge_conversation_delivered', {
+      p_conversation_id: validConvId,
+    })
+  } catch {
+    // Graceful fallback if 20260408000000 migration is not yet applied
+  }
+}
+
+/**
+ * Confirms inbox-level delivery to the active recipient client across conversations
+ * without advancing any unread `last_read_at` pointers.
+ */
+export async function acknowledgeInboxDelivery(
+  conversationIds?: string[]
+): Promise<void> {
+  if (!isSupabaseConfigured()) return
+
+  try {
+    const supabase = getSupabase()
+    const validIds = conversationIds
+      ? conversationIds.map((id) => normalizeUuid(id)).filter((v): v is string => Boolean(v))
+      : null
+
+    if (conversationIds && (!validIds || validIds.length === 0)) return
+
+    await supabase.rpc('acknowledge_inbox_delivery', {
+      p_conversation_ids: validIds,
+    })
+  } catch {
+    // Graceful fallback if 20260408000000 migration is not yet applied
+  }
+}
+
+/**
+ * Fetches per-participant delivery & read pointers for an authorized conversation.
+ */
+export async function fetchConversationReceipts(
+  conversationId: string,
+  options?: { signal?: AbortSignal }
+): Promise<{
+  receipts: ParticipantReceipt[]
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) {
+    return { receipts: [], error: 'Invalid conversation ID.', isPendingSchema: false }
+  }
+  if (!isSupabaseConfigured()) {
+    return { receipts: [], error: 'Supabase is not configured.', isPendingSchema: false }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        receipts: [],
+        error: 'Authentication required to view delivery receipts.',
+        isPendingSchema: false,
+      }
+    }
+
+    let query = supabase.rpc('get_conversation_receipts', {
+      p_conversation_id: validConvId,
+    })
+    if (options?.signal) {
+      query = query.abortSignal(options.signal)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { receipts: [], error: null, isPendingSchema: true }
+      }
+      return { receipts: [], error: error.message, isPendingSchema: false }
+    }
+
+    const receipts: ParticipantReceipt[] = ((data || []) as RawParticipantReceiptRow[]).map(
+      (row) => ({
+        userId: row.user_id,
+        fullName: (row.full_name || '').trim() || 'Campus Student',
+        avatarUrl: row.avatar_url || null,
+        lastDeliveredAt: row.last_delivered_at || null,
+        lastReadAt: row.last_read_at,
+        joinedAt: row.joined_at,
+      })
+    )
+
+    return { receipts, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { receipts: [], error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Subscribes to authenticated user's own `conversation_participants` updates
+ * (`filter: user_id=eq.<userId>`) so unread counts and previews sync live across chats
+ * without subscribing to unrelated conversations.
+ */
+export function subscribeToInboxSummaryRealtime(params: {
+  userId: string
+  onInboxChange: () => void
+  onStatusChange?: (status: InboxRealtimeStatus) => void
+}): () => void {
+  if (!isSupabaseConfigured()) {
+    params.onStatusChange?.('unavailable')
+    return () => {}
+  }
+
+  const validUserId = normalizeUuid(params.userId)
+  if (!validUserId) {
+    params.onStatusChange?.('unavailable')
+    return () => {}
+  }
+
+  const supabase = getSupabase()
+  params.onStatusChange?.('connecting')
+
+  const channel = supabase
+    .channel(`inbox-summary:${validUserId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'conversation_participants',
+        filter: `user_id=eq.${validUserId}`,
+      },
+      () => {
+        params.onInboxChange()
+      }
+    )
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        params.onStatusChange?.('subscribed')
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        params.onStatusChange?.('reconnecting')
+      } else if (status === 'CLOSED') {
+        params.onStatusChange?.('closed')
+      }
+    })
+
+  return () => {
+    void supabase.removeChannel(channel)
+  }
+}
+
+/**
+ * Subscribes strictly to the currently selected conversation (`conversation:<id>`)
+ * for new messages, participant delivery/read receipt updates, and private ephemeral
+ * typing indicators. Automatically cleans up on conversation switch or unmount.
+ */
+export function subscribeToConversationRealtime(params: {
+  conversationId: string
+  userId: string
+  senderName: string
+  onMessageInsert: (message: InboxMessage) => void
+  onReceiptUpdate: () => void
+  onTypingEvent: (senderId: string, senderName: string, isTyping: boolean) => void
+  onStatusChange?: (status: InboxRealtimeStatus) => void
+}): {
+  sendTyping: (isTyping: boolean) => void
+  unsubscribe: () => void
+} {
+  if (!isSupabaseConfigured()) {
+    params.onStatusChange?.('unavailable')
+    return { sendTyping: () => {}, unsubscribe: () => {} }
+  }
+
+  const validConvId = normalizeUuid(params.conversationId)
+  const validUserId = normalizeUuid(params.userId)
+  if (!validConvId || !validUserId) {
+    params.onStatusChange?.('unavailable')
+    return { sendTyping: () => {}, unsubscribe: () => {} }
+  }
+
+  const supabase = getSupabase()
+  params.onStatusChange?.('connecting')
+
+  let isSubscribed = false
+
+  const channel = supabase
+    .channel(`conversation:${validConvId}`, {
+      config: {
+        private: true,
+        broadcast: { self: false },
+      },
+    })
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'messages',
+        filter: `conversation_id=eq.${validConvId}`,
+      },
+      (payload) => {
+        const row = payload.new as RawMessageRow | undefined
+        if (row && row.id && row.conversation_id === validConvId) {
+          params.onMessageInsert(mapMessageRow(row))
+        }
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'conversation_participants',
+        filter: `conversation_id=eq.${validConvId}`,
+      },
+      () => {
+        params.onReceiptUpdate()
+      }
+    )
+    .on('broadcast', { event: 'typing' }, (eventPayload) => {
+      const payload = (eventPayload?.payload || {}) as {
+        senderId?: string
+        senderName?: string
+        isTyping?: boolean
+      }
+      const senderId = normalizeUuid(payload.senderId)
+      if (!senderId || senderId === validUserId) return
+      const cleanName = (payload.senderName || 'Someone').trim().slice(0, 60)
+      params.onTypingEvent(senderId, cleanName, Boolean(payload.isTyping))
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') {
+        isSubscribed = true
+        params.onStatusChange?.('subscribed')
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        isSubscribed = false
+        params.onStatusChange?.('disconnected')
+      } else if (status === 'CLOSED') {
+        isSubscribed = false
+        params.onStatusChange?.('closed')
+      }
+    })
+
+  return {
+    sendTyping: (isTyping: boolean) => {
+      if (!isSubscribed) return
+      void channel.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: {
+          senderId: validUserId,
+          senderName: params.senderName,
+          isTyping,
+        },
+      })
+    },
+    unsubscribe: () => {
+      isSubscribed = false
+      void supabase.removeChannel(channel)
+    },
+  }
+}
+
+/**
+ * Tracks authenticated user online presence on `presence:campus` and emits
+ * validated, non-stale online student IDs. Clears presence cleanly on disconnect/unmount.
+ */
+export function subscribeToCampusPresence(params: {
+  userId: string
+  fullName: string
+  onOnlineUsersChange: (onlineUserIds: Set<string>) => void
+  onStatusChange?: (status: InboxRealtimeStatus) => void
+}): () => void {
+  if (!isSupabaseConfigured()) {
+    params.onStatusChange?.('unavailable')
+    return () => {}
+  }
+
+  const validUserId = normalizeUuid(params.userId)
+  if (!validUserId) {
+    params.onStatusChange?.('unavailable')
+    return () => {}
+  }
+
+  const supabase = getSupabase()
+  params.onStatusChange?.('connecting')
+
+  const channel = supabase.channel('presence:campus', {
+    config: {
+      private: true,
+      presence: { key: validUserId },
+    },
+  })
+
+  const syncOnline = () => {
+    const rawState = channel.presenceState<{ user_id?: string; online_at?: string }>()
+    params.onOnlineUsersChange(extractActiveOnlineUserIds(rawState))
+  }
+
+  let heartbeatTimer: number | null = null
+
+  channel
+    .on('presence', { event: 'sync' }, syncOnline)
+    .on('presence', { event: 'join' }, syncOnline)
+    .on('presence', { event: 'leave' }, syncOnline)
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        params.onStatusChange?.('subscribed')
+        await channel.track({
+          user_id: validUserId,
+          full_name: params.fullName,
+          online_at: new Date().toISOString(),
+        })
+        if (heartbeatTimer !== null && typeof window !== 'undefined') {
+          window.clearInterval(heartbeatTimer)
+        }
+        if (typeof window !== 'undefined') {
+          heartbeatTimer = window.setInterval(() => {
+            void channel.track({
+              user_id: validUserId,
+              full_name: params.fullName,
+              online_at: new Date().toISOString(),
+            })
+          }, 45_000)
+        }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        params.onStatusChange?.('disconnected')
+        params.onOnlineUsersChange(new Set())
+      } else if (status === 'CLOSED') {
+        params.onStatusChange?.('closed')
+        params.onOnlineUsersChange(new Set())
+      }
+    })
+
+  return () => {
+    if (heartbeatTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(heartbeatTimer)
+    }
+    void channel.untrack()
+    void supabase.removeChannel(channel)
+  }
+}
+
+/**
+ * Backward-compatible alias that delegates to inbox-level Realtime sync.
+ */
+export function subscribeToInboxRealtime(params: {
+  userId: string
+  onMessageInsert: (message: InboxMessage) => void
+  onConversationUpdate: () => void
+  onStatusChange?: (status: InboxRealtimeStatus) => void
+}): () => void {
+  return subscribeToInboxSummaryRealtime({
+    userId: params.userId,
+    onInboxChange: params.onConversationUpdate,
+    onStatusChange: params.onStatusChange,
+  })
+}
+
+/**
+ * Uploads a group avatar image using HackhIt's existing `community-media` storage bucket.
+ */
+export async function uploadGroupImage(file: File): Promise<{
+  url: string | null
+  filePath: string | null
+  error: string | null
+}> {
+  return uploadPostMedia(file)
+}
+
+/**
+ * Deduplicates and validates candidate group member UUIDs (excluding creator if supplied).
+ */
+export function normalizeGroupMemberIds(
+  memberIds: string[],
+  excludeUserId?: string | null
+): string[] {
+  const excluded = normalizeUuid(excludeUserId)
+  const seen = new Set<string>()
+  const result: string[] = []
+
+  for (const rawId of memberIds) {
+    const valid = normalizeUuid(rawId)
+    if (!valid) continue
+    if (excluded && valid === excluded) continue
+    if (seen.has(valid)) continue
+    seen.add(valid)
+    result.push(valid)
+  }
+
+  return result
+}
+
+/**
+ * Creates a real group conversation in Supabase with the authenticated creator as admin
+ * and all selected registered students as ordinary members inside a single DB transaction.
+ */
+export async function createGroupConversation(params: {
+  title: string
+  memberIds: string[]
+  avatarUrl?: string | null
+}): Promise<{
+  conversationId: string | null
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  if (!isSupabaseConfigured()) {
+    return {
+      conversationId: null,
+      error: 'Supabase is not configured.',
+      isPendingSchema: false,
+    }
+  }
+
+  const cleanTitle = params.title.trim().replace(/\s+/g, ' ')
+  if (!cleanTitle || cleanTitle.length > 80) {
+    return {
+      conversationId: null,
+      error: 'Group name must be between 1 and 80 characters.',
+      isPendingSchema: false,
+    }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        conversationId: null,
+        error: 'You must be signed in to create a group.',
+        isPendingSchema: false,
+      }
+    }
+
+    const deduplicatedMembers = normalizeGroupMemberIds(params.memberIds, authData.user.id)
+    if (deduplicatedMembers.length < 1) {
+      return {
+        conversationId: null,
+        error: 'Select at least one registered student to create a group.',
+        isPendingSchema: false,
+      }
+    }
+
+    const { data, error } = await supabase.rpc('create_group_conversation', {
+      p_title: cleanTitle,
+      p_member_ids: deduplicatedMembers,
+      p_avatar_url: params.avatarUrl || null,
+    })
+
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { conversationId: null, error: null, isPendingSchema: true }
+      }
+      return { conversationId: null, error: error.message, isPendingSchema: false }
+    }
+
+    const conversationId = normalizeUuid(data)
+    if (!conversationId) {
+      return {
+        conversationId: null,
+        error: 'Server returned an unexpected group identifier.',
+        isPendingSchema: false,
+      }
+    }
+
+    return { conversationId, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { conversationId: null, error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Fetches group roster and role assignments for an authorized group participant.
+ */
+export async function fetchGroupMembers(
+  conversationId: string,
+  options?: { signal?: AbortSignal }
+): Promise<{
+  members: GroupMember[]
+  error: string | null
+  isPendingSchema: boolean
+}> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) {
+    return { members: [], error: 'Invalid group ID.', isPendingSchema: false }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data: authData, error: authErr } = await supabase.auth.getUser()
+    if (authErr || !authData?.user) {
+      return {
+        members: [],
+        error: 'Authentication required to inspect group members.',
+        isPendingSchema: false,
+      }
+    }
+
+    let query = supabase.rpc('get_group_members', {
+      p_conversation_id: validConvId,
+    })
+    if (options?.signal) {
+      query = query.abortSignal(options.signal)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      if (isMissingInboxObjectError(error)) {
+        return { members: [], error: null, isPendingSchema: true }
+      }
+      return { members: [], error: error.message, isPendingSchema: false }
+    }
+
+    const members: GroupMember[] = ((data || []) as RawGroupMemberRow[]).map((row) => ({
+      userId: row.user_id,
+      fullName: (row.full_name || '').trim() || 'Campus Student',
+      avatarUrl: row.avatar_url || null,
+      university: row.university ? row.university.trim() : null,
+      role: row.role === 'admin' ? 'admin' : 'member',
+      joinedAt: row.joined_at,
+    }))
+
+    return { members, error: null, isPendingSchema: false }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    return { members: [], error: msg, isPendingSchema: false }
+  }
+}
+
+/**
+ * Renames a group conversation (enforced admin-only in SQL/RLS).
+ */
+export async function renameGroupConversation(
+  conversationId: string,
+  title: string
+): Promise<{ error: string | null }> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) return { error: 'Invalid group ID.' }
+
+  const cleanTitle = title.trim().replace(/\s+/g, ' ')
+  if (!cleanTitle || cleanTitle.length > 80) {
+    return { error: 'Group name must be between 1 and 80 characters.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { error } = await supabase.rpc('rename_group_conversation', {
+      p_conversation_id: validConvId,
+      p_title: cleanTitle,
+    })
+    return { error: error ? error.message : null }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * Updates or clears a group conversation avatar URL (enforced admin-only in SQL/RLS).
+ */
+export async function updateGroupAvatar(
+  conversationId: string,
+  avatarUrl: string | null
+): Promise<{ error: string | null }> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) return { error: 'Invalid group ID.' }
+
+  try {
+    const supabase = getSupabase()
+    const { error } = await supabase.rpc('update_group_avatar', {
+      p_conversation_id: validConvId,
+      p_avatar_url: avatarUrl || null,
+    })
+    return { error: error ? error.message : null }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * Adds selected registered students to an existing group (enforced admin-only in SQL/RLS).
+ */
+export async function addGroupMembers(
+  conversationId: string,
+  memberIds: string[]
+): Promise<{ addedCount: number; error: string | null }> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) return { addedCount: 0, error: 'Invalid group ID.' }
+
+  const deduplicated = normalizeGroupMemberIds(memberIds)
+  if (deduplicated.length === 0) {
+    return { addedCount: 0, error: 'Select at least one student to add.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { data, error } = await supabase.rpc('add_group_members', {
+      p_conversation_id: validConvId,
+      p_member_ids: deduplicated,
+    })
+    if (error) {
+      return { addedCount: 0, error: error.message }
+    }
+    return { addedCount: Number(data ?? 0), error: null }
+  } catch (err) {
+    return {
+      addedCount: 0,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+/**
+ * Removes an ordinary member from a group (enforced admin-only in SQL/RLS).
+ */
+export async function removeGroupMember(
+  conversationId: string,
+  targetUserId: string
+): Promise<{ error: string | null }> {
+  const validConvId = normalizeUuid(conversationId)
+  const validTargetId = normalizeUuid(targetUserId)
+  if (!validConvId || !validTargetId) {
+    return { error: 'Invalid group or student identifier.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { error } = await supabase.rpc('remove_group_member', {
+      p_conversation_id: validConvId,
+      p_target_user_id: validTargetId,
+    })
+    return { error: error ? error.message : null }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * Transfers group administrator ownership to another current participant (admin-only).
+ */
+export async function transferGroupAdmin(
+  conversationId: string,
+  newAdminId: string
+): Promise<{ error: string | null }> {
+  const validConvId = normalizeUuid(conversationId)
+  const validNewAdminId = normalizeUuid(newAdminId)
+  if (!validConvId || !validNewAdminId) {
+    return { error: 'Invalid group or target student identifier.' }
+  }
+
+  try {
+    const supabase = getSupabase()
+    const { error } = await supabase.rpc('transfer_group_admin', {
+      p_conversation_id: validConvId,
+      p_new_admin_id: validNewAdminId,
+    })
+    return { error: error ? error.message : null }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
+ * Leaves a group conversation. If the leaving user is the sole admin,
+ * transfers ownership safely to `nextAdminId` or the earliest member, or deletes the empty group.
+ */
+export async function leaveGroupConversation(
+  conversationId: string,
+  nextAdminId?: string | null
+): Promise<{
+  left: boolean
+  deletedGroup: boolean
+  newAdminId: string | null
+  error: string | null
+}> {
+  const validConvId = normalizeUuid(conversationId)
+  if (!validConvId) {
+    return { left: false, deletedGroup: false, newAdminId: null, error: 'Invalid group ID.' }
+  }
+
+  const validNextAdmin = nextAdminId ? normalizeUuid(nextAdminId) : null
+
+  try {
+    const supabase = getSupabase()
+    const { data, error } = await supabase.rpc('leave_group_conversation', {
+      p_conversation_id: validConvId,
+      p_next_admin_id: validNextAdmin,
+    })
+
+    if (error) {
+      return { left: false, deletedGroup: false, newAdminId: null, error: error.message }
+    }
+
+    const payload = (data || {}) as {
+      left?: boolean
+      deleted_group?: boolean
+      new_admin_id?: string | null
+    }
+
+    return {
+      left: Boolean(payload.left ?? true),
+      deletedGroup: Boolean(payload.deleted_group ?? false),
+      newAdminId: payload.new_admin_id || null,
+      error: null,
+    }
+  } catch (err) {
+    return {
+      left: false,
+      deletedGroup: false,
+      newAdminId: null,
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+}

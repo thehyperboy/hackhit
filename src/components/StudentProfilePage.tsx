@@ -53,6 +53,7 @@ export interface StudentProfilePageProps {
   onNavigateToLogin: () => void
   onNavigateToSignup: () => void
   onSignOut?: () => void
+  onMessageStudent?: (userId: string) => void
 }
 
 export function StudentProfilePage({
@@ -66,6 +67,7 @@ export function StudentProfilePage({
   onNavigateToLogin,
   onNavigateToSignup,
   onSignOut,
+  onMessageStudent,
 }: StudentProfilePageProps) {
   // Normalize and validate target identifier and authenticated session user ID
   const rawTarget = typeof userId === 'string' ? userId.trim() : userId ? String(userId) : ''
@@ -548,6 +550,17 @@ export function StudentProfilePage({
                   >
                     <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
                   </button>
+
+                  {!isOwnProfile && profile?.id && onMessageStudent && (
+                    <button
+                      type="button"
+                      onClick={() => onMessageStudent(profile.id)}
+                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border-[2px] border-[#050505] bg-[#050505] px-4 text-xs font-black uppercase tracking-wider text-[#F5F04A] shadow-[2px_2px_0_#050505] hover:-translate-y-0.5 transition-all"
+                    >
+                      <MessageSquare size={13} />
+                      <span>Message</span>
+                    </button>
+                  )}
 
                   {isOwnProfile && !isEditing && (
                     <button

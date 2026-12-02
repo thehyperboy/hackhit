@@ -5,6 +5,7 @@ import { HomePage } from './components/HomePage'
 import { LoginScreen } from './components/LoginScreen'
 import { CreateAccountScreen } from './components/CreateAccountScreen'
 import { CommunityFeed } from './components/CommunityFeed'
+import { CommunityInbox } from './components/CommunityInbox'
 import { StudentProfilePage } from './components/StudentProfilePage'
 import { StudentProfileModal } from './components/StudentProfileModal'
 import { HackathonDiscovery } from './components/HackathonDiscovery'
@@ -25,6 +26,7 @@ function App() {
     | 'login'
     | 'signup'
     | 'community'
+    | 'feed'
     | 'hackathons'
     | 'hackathon-details'
     | 'hackathon-register'
@@ -35,7 +37,8 @@ function App() {
     const hash = window.location.hash
     if (hash === '#signup') return 'signup'
     if (hash.startsWith('#login')) return 'login'
-    if (hash === '#community') return 'community'
+    if (hash === '#feed' || hash === '#community-feed') return 'feed'
+    if (hash === '#community' || hash.match(/^#community\/[^/?#]+/)) return 'community'
     if (hash === '#organizer' || hash === '#organizer-dashboard') return 'organizer'
     if (hash === '#my-registrations' || hash === '#registrations') return 'my-registrations'
     if (hash.match(/^#hackathons?\/[^/?#]+\/register$/)) return 'hackathon-register'
@@ -56,6 +59,10 @@ function App() {
     sortBy: 'closing-soon',
   })
   const [communityPrefill, setCommunityPrefill] = useState<string>('')
+  const [selectedInboxPeerId, setSelectedInboxPeerId] = useState<string | null>(() => {
+    const match = window.location.hash.match(/^#community\/([^/?#]+)/)
+    return match ? normalizeUuid(match[1]) : null
+  })
   const [session, setSession] = useState<Session | null>(null)
   const [prefilledEmail, setPrefilledEmail] = useState<string>('')
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<string>('')
@@ -124,7 +131,11 @@ function App() {
         setCurrentView('signup')
       } else if (hash.startsWith('#login')) {
         setCurrentView('login')
-      } else if (hash === '#community') {
+      } else if (hash === '#feed' || hash === '#community-feed') {
+        setCurrentView('feed')
+      } else if (hash === '#community' || hash.match(/^#community\/[^/?#]+/)) {
+        const match = hash.match(/^#community\/([^/?#]+)/)
+        setSelectedInboxPeerId(match ? normalizeUuid(match[1]) : null)
         setCurrentView('community')
       } else if (hash === '#organizer' || hash === '#organizer-dashboard') {
         setCurrentView('organizer')
@@ -206,12 +217,25 @@ function App() {
     setCurrentView('landing')
   }
 
-  const navigateToCommunity = (prefill?: string) => {
-    if (typeof prefill === 'string') {
-      setCommunityPrefill(prefill)
-    }
-    window.location.hash = '#community'
+  const navigateToInbox = (peerId?: string) => {
+    const validPeer = peerId ? normalizeUuid(peerId) : null
+    setSelectedInboxPeerId(validPeer)
+    window.location.hash = validPeer ? `#community/${validPeer}` : '#community'
     setCurrentView('community')
+  }
+
+  const navigateToFeed = () => {
+    window.location.hash = '#feed'
+    setCurrentView('feed')
+  }
+
+  const navigateToCommunity = (prefill?: string) => {
+    if (typeof prefill === 'string' && prefill.trim().length > 0) {
+      setCommunityPrefill(prefill)
+      navigateToFeed()
+      return
+    }
+    navigateToInbox()
   }
 
   const navigateToExplore = () => {
@@ -275,7 +299,9 @@ function App() {
     const dest = target || redirectAfterLogin
     setRedirectAfterLogin('')
     if (dest === 'community') {
-      navigateToCommunity()
+      navigateToInbox()
+    } else if (dest === 'feed') {
+      navigateToFeed()
     } else if (dest === 'explore') {
       navigateToExplore()
     } else if (dest === 'hackathons') {
@@ -320,9 +346,33 @@ function App() {
           onSessionChange={setSession}
         />
       ) : currentView === 'community' ? (
+        <CommunityInbox
+          session={session}
+          initialPeerId={selectedInboxPeerId}
+          onClearInitialPeer={() => {
+            setSelectedInboxPeerId(null)
+            if (window.location.hash.startsWith('#community/')) {
+              window.history.replaceState(
+                {},
+                document.title,
+                window.location.pathname + '#community'
+              )
+            }
+          }}
+          onNavigateToHome={navigateToHome}
+          onNavigateToFeed={navigateToFeed}
+          onNavigateToHackathons={navigateToHackathons}
+          onNavigateToMyRegistrations={navigateToMyRegistrations}
+          onNavigateToProfile={navigateToProfile}
+          onNavigateToLogin={navigateToLogin}
+          onNavigateToSignup={navigateToSignup}
+          onSignOut={handleSignOut}
+        />
+      ) : currentView === 'feed' ? (
         <CommunityFeed
           session={session}
           onNavigateToHome={navigateToHome}
+          onNavigateToInbox={() => navigateToInbox()}
           onNavigateToLogin={navigateToLogin}
           onNavigateToSignup={navigateToSignup}
           onSignOut={handleSignOut}
@@ -416,6 +466,7 @@ function App() {
           onNavigateToLogin={() => navigateToLogin('profile')}
           onNavigateToSignup={navigateToSignup}
           onSignOut={handleSignOut}
+          onMessageStudent={(peerId) => navigateToInbox(peerId)}
         />
       ) : currentView === 'organizer' ? (
         <OrganizerDashboard
