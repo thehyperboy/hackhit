@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import type { Session } from '@supabase/supabase-js'
 
 import { HomePage } from './components/HomePage'
@@ -15,7 +15,8 @@ import { HackathonRegistration } from './components/HackathonRegistration'
 import { MyRegistrations } from './components/MyRegistrations'
 import { OrganizerDashboard } from './components/OrganizerDashboard'
 import { supabase } from './lib/supabase'
-import { normalizeUuid } from './lib/community'
+import { ensureProfileExists, normalizeUuid } from './lib/community'
+import { isInstitutionalDomain } from './lib/institutionalAuth'
 import { fetchHackathons, REAL_WORLD_HACKATHONS } from './lib/hackathons'
 import type { Hackathon, HackathonFilterState } from './types/hackathons'
 
@@ -36,7 +37,7 @@ function App() {
   >(() => {
     const hash = window.location.hash
     if (hash === '#signup') return 'signup'
-    if (hash.startsWith('#login')) return 'login'
+    if (hash.startsWith('#login') || hash.includes('reset-password') || !hash) return 'login'
     if (hash === '#feed' || hash === '#community-feed') return 'feed'
     if (hash === '#community' || hash.match(/^#community\/[^/?#]+/)) return 'community'
     if (hash === '#organizer' || hash === '#organizer-dashboard') return 'organizer'
@@ -46,7 +47,8 @@ function App() {
     if (hash === '#explore') return 'explore'
     if (hash === '#hackathons' || hash === '#games' || hash === '#arena') return 'hackathons'
     if (hash === '#profile' || hash === '#my-profile' || hash.match(/^#profiles?\/[^/?#]+/)) return 'profile'
-    return 'landing'
+    if (hash === '#home' || hash === '#about') return 'landing'
+    return 'login'
   })
   const [selectedHackathonId, setSelectedHackathonId] = useState<string>(() => {
     const match = window.location.hash.match(/^#hackathons?\/([^/?#]+)/)
@@ -71,9 +73,24 @@ function App() {
     return match ? normalizeUuid(match[1]) : null
   })
   const [session, setSession] = useState<Session | null>(null)
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(Boolean(supabase))
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    const h = window.location.hash.toLowerCase()
+    return h.includes('reset-password') || h.includes('type=recovery')
+  })
   const [prefilledEmail, setPrefilledEmail] = useState<string>('')
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<string>('')
+  const redirectAfterLoginRef = useRef<string>('')
+  const isPasswordRecoveryRef = useRef<boolean>(isPasswordRecovery)
   const [allHackathons, setAllHackathons] = useState<Hackathon[]>(REAL_WORLD_HACKATHONS)
+
+  useEffect(() => {
+    redirectAfterLoginRef.current = redirectAfterLogin
+  }, [redirectAfterLogin])
+
+  useEffect(() => {
+    isPasswordRecoveryRef.current = isPasswordRecovery
+  }, [isPasswordRecovery])
 
   useEffect(() => {
     fetchHackathons().then((res) => {
@@ -96,10 +113,32 @@ function App() {
   })
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false)
 
-  // Sync hash routing (#signup / #login / #community / #explore / #hackathons / #hackathons/:id / #profile / #home)
+  // Sync hash routing with strict route protection for unauthenticated visitors
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash
+
+      if (hash === '#signup') {
+        setCurrentView('signup')
+        return
+      }
+      if (hash.startsWith('#login') || hash.includes('reset-password')) {
+        if (hash.includes('reset-password')) {
+          setIsPasswordRecovery(true)
+        }
+        setCurrentView('login')
+        return
+      }
+
+      if (!session) {
+        if (hash && hash !== '#home' && hash !== '#about') {
+          setRedirectAfterLogin(hash.replace(/^#/, ''))
+        }
+        window.history.replaceState({}, document.title, window.location.pathname + '#login')
+        setCurrentView('login')
+        return
+      }
+
       const registerMatch = hash.match(/^#hackathons?\/([^/?#]+)\/register$/)
       const hackathonMatch = hash.match(/^#hackathons?\/([^/?#]+)/)
       const profileMatch = hash.match(/^#profiles?\/([^/?#]+)/)
@@ -116,7 +155,6 @@ function App() {
         if (validatedId) {
           setSelectedProfileId(validatedId)
         } else if (rawId === '[object%20Object]' || rawId === '[object Object]') {
-          // If the bug caused [object Object] in the URL, recover cleanly to #profile
           if (session?.user?.id) {
             setSelectedProfileId(session.user.id)
           } else {
@@ -134,10 +172,6 @@ function App() {
           setSelectedProfileId(null)
         }
         setCurrentView('profile')
-      } else if (hash === '#signup') {
-        setCurrentView('signup')
-      } else if (hash.startsWith('#login')) {
-        setCurrentView('login')
       } else if (hash === '#feed' || hash === '#community-feed') {
         setCurrentView('feed')
       } else if (hash.match(/^#community\/conv\/([^/?#]+)/)) {
@@ -167,11 +201,90 @@ function App() {
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [session])
 
-  // Listen to Supabase auth session and handle OAuth callbacks
+  const resolvePostAuthRoute = useCallback(
+    async (activeSession: Session, explicitTarget?: string) => {
+      const target = explicitTarget || redirectAfterLoginRef.current
+      setRedirectAfterLogin('')
+      setIsPasswordRecovery(false)
+
+      const userMeta = activeSession.user.user_metadata || {}
+      const email = activeSession.user.email || ''
+      const isOrganizerUser =
+        userMeta.role === 'university' ||
+        userMeta.is_university === true ||
+        isInstitutionalDomain(email)
+
+      if (isOrganizerUser && (target === 'organizer' || !target)) {
+        window.location.hash = '#organizer'
+        setCurrentView('organizer')
+        return
+      }
+
+      try {
+        const profile = await ensureProfileExists(activeSession.user)
+        const isIncompleteProfile =
+          !profile || !profile.full_name?.trim() || !profile.university?.trim()
+        if (isIncompleteProfile) {
+          setSelectedProfileId(activeSession.user.id)
+          window.location.hash = '#profile'
+          setCurrentView('profile')
+          return
+        }
+      } catch {
+        // Proceed gracefully if profile check fails transiently
+      }
+
+      if (target === 'community') {
+        setSelectedInboxConversationId(null)
+        setSelectedInboxPeerId(null)
+        window.location.hash = '#community'
+        setCurrentView('community')
+      } else if (target === 'feed') {
+        window.location.hash = '#feed'
+        setCurrentView('feed')
+      } else if (target === 'explore') {
+        window.location.hash = '#explore'
+        setCurrentView('explore')
+      } else if (target === 'hackathons') {
+        window.location.hash = '#hackathons'
+        setCurrentView('hackathons')
+      } else if (target === 'my-registrations') {
+        window.location.hash = '#my-registrations'
+        setCurrentView('my-registrations')
+      } else if (target === 'profile') {
+        setSelectedProfileId(activeSession.user.id)
+        window.location.hash = '#profile'
+        setCurrentView('profile')
+      } else if (target === 'organizer') {
+        window.location.hash = '#organizer'
+        setCurrentView('organizer')
+      } else if (target?.startsWith('hackathons/')) {
+        const regMatch = target.match(/^hackathons\/([^/]+)\/register$/)
+        const detMatch = target.match(/^hackathons\/([^/]+)/)
+        if (regMatch) {
+          setSelectedHackathonId(regMatch[1])
+          window.location.hash = `#hackathons/${regMatch[1]}/register`
+          setCurrentView('hackathon-register')
+        } else if (detMatch) {
+          setSelectedHackathonId(detMatch[1])
+          window.location.hash = `#hackathons/${detMatch[1]}`
+          setCurrentView('hackathon-details')
+        } else {
+          window.location.hash = '#home'
+          setCurrentView('landing')
+        }
+      } else {
+        window.location.hash = '#home'
+        setCurrentView('landing')
+      }
+    },
+    []
+  )
+
+  // Listen to Supabase auth session, refresh persistence, OAuth callbacks, and recovery links
   useEffect(() => {
     if (!supabase) return
 
-    // Clean up OAuth error or access token parameters if returned
     const searchParams = new URLSearchParams(window.location.search)
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
     const oauthError =
@@ -182,36 +295,80 @@ function App() {
 
     if (oauthError) {
       console.warn('Authentication callback error:', oauthError)
-      window.history.replaceState({}, document.title, window.location.pathname)
+      window.history.replaceState({}, document.title, window.location.pathname + '#login')
     }
 
+    let active = true
     supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
+      if (!active) return
+      const activeSess = data.session || null
+      setSession(activeSess)
+      setIsAuthChecking(false)
+
+      const h = window.location.hash
+      if (!activeSess) {
+        if (h && h !== '#login' && h !== '#signup' && !h.includes('reset-password')) {
+          if (h !== '#home' && h !== '#about') {
+            setRedirectAfterLogin(h.replace(/^#/, ''))
+          }
+          window.history.replaceState({}, document.title, window.location.pathname + '#login')
+          setCurrentView('login')
+        }
+      } else if (
+        !isPasswordRecoveryRef.current &&
+        (!h || h === '#login' || h === '#signup' || h.includes('access_token'))
+      ) {
+        void resolvePostAuthRoute(activeSess)
+      }
     })
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
       setSession(newSession)
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true)
+        window.history.replaceState(
+          {},
+          document.title,
+          window.location.pathname + '#reset-password'
+        )
+        setCurrentView('login')
+        return
+      }
+
+      if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false)
+        setRedirectAfterLogin('')
+        window.location.hash = '#login'
+        setCurrentView('login')
+        return
+      }
+
       if (event === 'SIGNED_IN' && newSession) {
-        // Remove OAuth hash fragments or search codes cleanly without full page refresh
         if (
           window.location.hash.includes('access_token') ||
           window.location.search.includes('code=')
         ) {
-          window.history.replaceState({}, document.title, window.location.pathname)
+          window.history.replaceState({}, document.title, window.location.pathname + '#home')
         }
-        if (window.location.hash.startsWith('#login')) {
-          window.location.hash = '#home'
-          setCurrentView('landing')
+        if (
+          !isPasswordRecoveryRef.current &&
+          (!window.location.hash ||
+            window.location.hash.startsWith('#login') ||
+            window.location.hash === '#signup' ||
+            window.location.hash === '#home')
+        ) {
+          void resolvePostAuthRoute(newSession)
         }
       }
     })
 
     return () => {
+      active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [resolvePostAuthRoute])
 
   const navigateToLogin = (redirect?: string, email?: string) => {
     if (email) setPrefilledEmail(email)
@@ -314,10 +471,18 @@ function App() {
     if (!supabase) return
     await supabase.auth.signOut()
     setSession(null)
-    navigateToHome()
+    setSelectedProfileId(null)
+    setRedirectAfterLogin('')
+    setIsPasswordRecovery(false)
+    window.location.hash = '#login'
+    setCurrentView('login')
   }
 
   const handleLoginSuccess = (target?: string) => {
+    if (session) {
+      void resolvePostAuthRoute(session, target)
+      return
+    }
     const dest = target || redirectAfterLogin
     setRedirectAfterLogin('')
     if (dest === 'community') {
@@ -334,40 +499,69 @@ function App() {
       navigateToProfile()
     } else if (dest === 'organizer') {
       navigateToOrganizer()
-    } else if (dest?.startsWith('hackathons/') && dest.endsWith('/register')) {
-      const match = dest.match(/^hackathons\/([^/]+)\/register$/)
-      if (match) navigateToHackathonRegister(match[1])
-      else navigateToExplore()
-    } else if (dest?.startsWith('hackathons/')) {
-      const match = dest.match(/^hackathons\/([^/]+)/)
-      if (match) navigateToHackathonDetails(match[1])
-      else navigateToExplore()
     } else {
-      navigateToCommunity()
+      navigateToHome()
     }
   }
 
+  // Strictly block protected application routes when unauthenticated
+  const effectiveView = isAuthChecking
+    ? 'auth-loading'
+    : !session || isPasswordRecovery
+      ? currentView === 'signup' && !isPasswordRecovery
+        ? 'signup'
+        : 'login'
+      : currentView
+
   return (
     <div className="site-shell min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
-      {currentView === 'login' ? (
+      {effectiveView === 'auth-loading' ? (
+        <div className="min-h-[100dvh] w-full bg-[#E9E7D8] flex flex-col items-center justify-center p-6 text-center">
+          <div className="h-12 w-12 rounded-2xl border-[2.5px] border-[#050505] bg-[#F5F04A] flex items-center justify-center shadow-[3px_3px_0_#050505] animate-pulse">
+            <span className="display-font text-lg font-black text-[#050505]">H</span>
+          </div>
+          <p className="mt-3 text-xs font-extrabold uppercase tracking-widest text-[#050505]/70">
+            Restoring session...
+          </p>
+        </div>
+      ) : effectiveView === 'login' ? (
         <LoginScreen
           onBackToHome={navigateToHome}
           onNavigateToSignup={navigateToSignup}
           onNavigateToCommunity={() => navigateToCommunity()}
           onLoginSuccess={handleLoginSuccess}
+          onAuthSuccess={(newSess, target) => void resolvePostAuthRoute(newSess, target)}
           redirectTarget={redirectAfterLogin}
           currentSession={session}
           onSessionChange={setSession}
           initialEmail={prefilledEmail}
+          isPasswordRecovery={isPasswordRecovery}
+          onModeHashSync={(mode) => {
+            window.history.replaceState(
+              {},
+              document.title,
+              window.location.pathname + (mode === 'signup' ? '#signup' : '#login')
+            )
+            setCurrentView(mode)
+          }}
         />
-      ) : currentView === 'signup' ? (
+      ) : effectiveView === 'signup' ? (
         <CreateAccountScreen
           onBackToHome={navigateToHome}
           onNavigateToLogin={(email) => navigateToLogin('', email)}
-          currentSession={session}
           onSessionChange={setSession}
+          onAuthSuccess={(newSess, target) => void resolvePostAuthRoute(newSess, target)}
+          currentSession={session}
+          onModeHashSync={(mode) => {
+            window.history.replaceState(
+              {},
+              document.title,
+              window.location.pathname + (mode === 'signup' ? '#signup' : '#login')
+            )
+            setCurrentView(mode)
+          }}
         />
-      ) : currentView === 'community' ? (
+      ) : effectiveView === 'community' ? (
         <CommunityInbox
           session={session}
           initialPeerId={selectedInboxPeerId}
@@ -402,7 +596,7 @@ function App() {
           onNavigateToSignup={navigateToSignup}
           onSignOut={handleSignOut}
         />
-      ) : currentView === 'feed' ? (
+      ) : effectiveView === 'feed' ? (
         <CommunityFeed
           session={session}
           onNavigateToHome={navigateToHome}
@@ -415,7 +609,7 @@ function App() {
           onNavigateToProfile={navigateToProfile}
           initialDraft={communityPrefill}
         />
-      ) : currentView === 'explore' ? (
+      ) : effectiveView === 'explore' ? (
         <HackathonDiscovery
           session={session}
           filters={hackathonFilters}
@@ -432,7 +626,7 @@ function App() {
           onOpenProfile={navigateToProfile}
           onSelectHackathon={(hackathon) => navigateToHackathonDetails(hackathon.id)}
         />
-      ) : currentView === 'hackathons' ? (
+      ) : effectiveView === 'hackathons' ? (
         <CodingGamesArena
           session={session}
           onNavigateToHome={navigateToHome}
@@ -446,7 +640,7 @@ function App() {
           onNavigateToSignup={navigateToSignup}
           onSignOut={handleSignOut}
         />
-      ) : currentView === 'hackathon-details' ? (
+      ) : effectiveView === 'hackathon-details' ? (
         <HackathonDetails
           hackathonId={selectedHackathonId}
           session={session}
@@ -461,7 +655,7 @@ function App() {
           onSignOut={handleSignOut}
           onOpenProfile={navigateToProfile}
         />
-      ) : currentView === 'hackathon-register' ? (
+      ) : effectiveView === 'hackathon-register' ? (
         <HackathonRegistration
           hackathonId={selectedHackathonId}
           session={session}
@@ -476,7 +670,7 @@ function App() {
           onSignOut={handleSignOut}
           onOpenProfile={navigateToProfile}
         />
-      ) : currentView === 'my-registrations' ? (
+      ) : effectiveView === 'my-registrations' ? (
         <MyRegistrations
           session={session}
           onNavigateToHome={navigateToHome}
@@ -488,7 +682,7 @@ function App() {
           onSignOut={handleSignOut}
           onOpenProfile={navigateToProfile}
         />
-      ) : currentView === 'profile' ? (
+      ) : effectiveView === 'profile' ? (
         <StudentProfilePage
           userId={selectedProfileId}
           session={session}
@@ -502,7 +696,7 @@ function App() {
           onSignOut={handleSignOut}
           onMessageStudent={(peerId) => navigateToInbox(peerId)}
         />
-      ) : currentView === 'organizer' ? (
+      ) : effectiveView === 'organizer' ? (
         <OrganizerDashboard
           session={session}
           onNavigateToHome={navigateToHome}
