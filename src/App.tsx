@@ -60,7 +60,14 @@ function App() {
   })
   const [communityPrefill, setCommunityPrefill] = useState<string>('')
   const [selectedInboxPeerId, setSelectedInboxPeerId] = useState<string | null>(() => {
+    if (window.location.hash.match(/^#community\/conv\/([^/?#]+)/)) return null
     const match = window.location.hash.match(/^#community\/([^/?#]+)/)
+    return match ? normalizeUuid(match[1]) : null
+  })
+  const [selectedInboxConversationId, setSelectedInboxConversationId] = useState<
+    string | null
+  >(() => {
+    const match = window.location.hash.match(/^#community\/conv\/([^/?#]+)/)
     return match ? normalizeUuid(match[1]) : null
   })
   const [session, setSession] = useState<Session | null>(null)
@@ -133,8 +140,14 @@ function App() {
         setCurrentView('login')
       } else if (hash === '#feed' || hash === '#community-feed') {
         setCurrentView('feed')
+      } else if (hash.match(/^#community\/conv\/([^/?#]+)/)) {
+        const match = hash.match(/^#community\/conv\/([^/?#]+)/)
+        setSelectedInboxPeerId(null)
+        setSelectedInboxConversationId(match ? normalizeUuid(match[1]) : null)
+        setCurrentView('community')
       } else if (hash === '#community' || hash.match(/^#community\/[^/?#]+/)) {
         const match = hash.match(/^#community\/([^/?#]+)/)
+        setSelectedInboxConversationId(null)
         setSelectedInboxPeerId(match ? normalizeUuid(match[1]) : null)
         setCurrentView('community')
       } else if (hash === '#organizer' || hash === '#organizer-dashboard') {
@@ -219,8 +232,17 @@ function App() {
 
   const navigateToInbox = (peerId?: string) => {
     const validPeer = peerId ? normalizeUuid(peerId) : null
+    setSelectedInboxConversationId(null)
     setSelectedInboxPeerId(validPeer)
     window.location.hash = validPeer ? `#community/${validPeer}` : '#community'
+    setCurrentView('community')
+  }
+
+  const navigateToInboxConversation = (conversationId: string) => {
+    const validConvId = normalizeUuid(conversationId)
+    setSelectedInboxPeerId(null)
+    setSelectedInboxConversationId(validConvId)
+    window.location.hash = validConvId ? `#community/conv/${validConvId}` : '#community'
     setCurrentView('community')
   }
 
@@ -349,9 +371,10 @@ function App() {
         <CommunityInbox
           session={session}
           initialPeerId={selectedInboxPeerId}
+          initialConversationId={selectedInboxConversationId}
           onClearInitialPeer={() => {
             setSelectedInboxPeerId(null)
-            if (window.location.hash.startsWith('#community/')) {
+            if (window.location.hash.startsWith('#community/') && !window.location.hash.startsWith('#community/conv/')) {
               window.history.replaceState(
                 {},
                 document.title,
@@ -359,6 +382,17 @@ function App() {
               )
             }
           }}
+          onClearInitialConversation={() => {
+            setSelectedInboxConversationId(null)
+            if (window.location.hash.startsWith('#community/conv/')) {
+              window.history.replaceState(
+                {},
+                document.title,
+                window.location.pathname + '#community'
+              )
+            }
+          }}
+          onNavigateToConversation={navigateToInboxConversation}
           onNavigateToHome={navigateToHome}
           onNavigateToFeed={navigateToFeed}
           onNavigateToHackathons={navigateToHackathons}

@@ -82,7 +82,10 @@ import { BTN_BLACK, BTN_WHITE, BTN_YELLOW } from '../lib/buttonStyles'
 export interface CommunityInboxProps {
   session: Session | null
   initialPeerId?: string | null
+  initialConversationId?: string | null
   onClearInitialPeer?: () => void
+  onClearInitialConversation?: () => void
+  onNavigateToConversation?: (conversationId: string) => void
   onNavigateToHome: () => void
   onNavigateToFeed: () => void
   onNavigateToHackathons: () => void
@@ -140,7 +143,10 @@ function AvatarCircle({
 export function CommunityInbox({
   session,
   initialPeerId = null,
+  initialConversationId = null,
   onClearInitialPeer,
+  onClearInitialConversation,
+  onNavigateToConversation,
   onNavigateToHome,
   onNavigateToFeed,
   onNavigateToHackathons,
@@ -167,6 +173,9 @@ export function CommunityInbox({
 
   const [draft, setDraft] = useState<string>('')
   const [sendError, setSendError] = useState<string | null>(null)
+  const [conversationAccessNotice, setConversationAccessNotice] = useState<string | null>(
+    null
+  )
   const [pendingAttachment, setPendingAttachment] =
     useState<PendingAttachmentDraft | null>(null)
   const [optimisticPreviewByNonce, setOptimisticPreviewByNonce] = useState<
@@ -212,6 +221,7 @@ export function CommunityInbox({
   const attachmentInputRef = useRef<HTMLInputElement | null>(null)
   const uploadAbortRef = useRef<(() => void) | null>(null)
   const handledInitialPeerRef = useRef<string | null>(null)
+  const handledInitialConvRef = useRef<string | null>(null)
   const sendTypingRef = useRef<((isTyping: boolean) => void) | null>(null)
   const lastTypingSentAtRef = useRef<number>(0)
   const typingStopTimerRef = useRef<number | null>(null)
@@ -313,6 +323,13 @@ export function CommunityInbox({
     },
     []
   )
+
+  const loadGroupRoster = useCallback(async (conversationId: string) => {
+    const res = await fetchGroupMembers(conversationId)
+    if (!res.error) {
+      setActiveGroupMembers(res.members)
+    }
+  }, [])
 
   // Initial load: ensure profile exists & fetch conversations
   useEffect(() => {
@@ -433,6 +450,67 @@ export function CommunityInbox({
     isPendingSchema,
     loadMessagesForConversation,
     refreshConversations,
+  ])
+
+  // Support deep-linking into a specific DM or Group conversation via notification click
+  useEffect(() => {
+    if (!currentUserId || !initialConversationId || isLoadingInbox || isPendingSchema) {
+      return
+    }
+    const validConvId = normalizeUuid(initialConversationId)
+    if (!validConvId) return
+    if (handledInitialConvRef.current === validConvId) return
+
+    handledInitialConvRef.current = validConvId
+    let active = true
+
+    Promise.resolve().then(async () => {
+      if (!active) return
+      let target = conversations.find((c) => c.conversationId === validConvId)
+
+      if (!target) {
+        const refreshed = await fetchInboxConversations()
+        if (!active) return
+        if (!refreshed.error && !refreshed.isPendingSchema) {
+          setConversations(refreshed.conversations)
+          target = refreshed.conversations.find((c) => c.conversationId === validConvId)
+        }
+      }
+
+      if (!active) return
+
+      if (!target) {
+        setSelectedConversationId(null)
+        setConversationAccessNotice(
+          'This conversation is no longer accessible. You may have left or been removed from it.'
+        )
+        onClearInitialConversation?.()
+        return
+      }
+
+      setConversationAccessNotice(null)
+      setSelectedConversationId(target.conversationId)
+      void loadMessagesForConversation(target.conversationId)
+      if (target.type === 'group') {
+        void loadGroupRoster(target.conversationId)
+      } else {
+        setActiveGroupMembers([])
+      }
+      onClearInitialConversation?.()
+    })
+
+    return () => {
+      active = false
+    }
+  }, [
+    conversations,
+    currentUserId,
+    initialConversationId,
+    isLoadingInbox,
+    isPendingSchema,
+    loadGroupRoster,
+    loadMessagesForConversation,
+    onClearInitialConversation,
   ])
 
   // Subscribe to user's own `conversation_participants` updates (unread & inbox sync)
@@ -669,13 +747,6 @@ export function CommunityInbox({
     () => conversations.reduce((sum, conv) => sum + conv.unreadCount, 0),
     [conversations]
   )
-
-  const loadGroupRoster = useCallback(async (conversationId: string) => {
-    const res = await fetchGroupMembers(conversationId)
-    if (!res.error) {
-      setActiveGroupMembers(res.members)
-    }
-  }, [])
 
   const effectiveOnlineIds = useMemo(
     () => (isBrowserOnline ? onlineUserIds : new Set<string>()),
@@ -1149,6 +1220,22 @@ export function CommunityInbox({
         userDisplayName={currentUserProfile?.full_name}
         onNavigateToHome={onNavigateToHome}
         onNavigateToCommunity={() => setSelectedConversationId(null)}
+        onNavigateToConversation={(convId) => {
+          handledInitialConvRef.current = null
+          if (onNavigateToConversation) {
+            onNavigateToConversation(convId)
+          } else {
+            const exists = conversations.find((c) => c.conversationId === convId)
+            if (exists) {
+              setConversationAccessNotice(null)
+              handleSelectConversation(convId)
+            } else {
+              setConversationAccessNotice(
+                'This conversation is no longer accessible. You may have left or been removed from it.'
+              )
+            }
+          }
+        }}
         onNavigateToHackathons={onNavigateToHackathons}
         onNavigateToMyRegistrations={onNavigateToMyRegistrations}
         onNavigateToProfile={onNavigateToProfile}
@@ -1359,6 +1446,19 @@ export function CommunityInbox({
 
               {/* Conversation List */}
               <div className="flex-1 overflow-y-auto min-h-0">
+                {conversationAccessNotice && (
+                  <div className="m-3 flex items-start justify-between gap-2 rounded-2xl border-[2px] border-[#050505] bg-[#F5F04A] p-3 text-xs font-bold text-[#050505]">
+                    <span>{conversationAccessNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setConversationAccessNotice(null)}
+                      aria-label="Dismiss access notice"
+                      className="shrink-0 grid h-5 w-5 place-items-center rounded-full hover:bg-[#050505] hover:text-[#F5F04A] cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                )}
                 {isLoadingInbox ? (
                   <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
                     <Loader2 size={26} className="animate-spin text-[#050505]" />
@@ -1525,6 +1625,19 @@ export function CommunityInbox({
                 /* Empty Conversation State */
                 <div className="flex-1 flex items-center justify-center p-6">
                   <div className="max-w-md text-center">
+                    {conversationAccessNotice && (
+                      <div className="mb-5 flex items-center justify-between gap-2 rounded-2xl border-[2px] border-[#050505] bg-[#F5F04A] px-4 py-3 text-left text-xs font-bold text-[#050505] shadow-[3px_3px_0_#050505]">
+                        <span>{conversationAccessNotice}</span>
+                        <button
+                          type="button"
+                          onClick={() => setConversationAccessNotice(null)}
+                          aria-label="Dismiss access notice"
+                          className="shrink-0 grid h-6 w-6 place-items-center rounded-full hover:bg-[#050505] hover:text-[#F5F04A] cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    )}
                     <div className="mx-auto mb-5 grid h-20 w-20 place-items-center rounded-full border-[2.5px] border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[5px_5px_0_#050505]">
                       <MessageSquare size={36} />
                     </div>

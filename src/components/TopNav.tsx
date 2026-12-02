@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import brandLogo from '../assets/hackhit-logo-sticker.png'
 import { isInstitutionalDomain } from '../lib/institutionalAuth'
+import { NotificationBellPanel } from './NotificationBellPanel'
 
 export interface TopNavProps {
   currentView?:
@@ -51,6 +52,7 @@ export interface TopNavProps {
   userDisplayName?: string
   onNavigateToHome: () => void
   onNavigateToCommunity: () => void
+  onNavigateToConversation?: (conversationId: string) => void
   onNavigateToExplore?: () => void
   onNavigateToHackathons: () => void
   onNavigateToMyRegistrations?: () => void
@@ -111,6 +113,7 @@ export function TopNav({
   userDisplayName,
   onNavigateToHome,
   onNavigateToCommunity,
+  onNavigateToConversation,
   onNavigateToExplore,
   onNavigateToHackathons,
   onNavigateToMyRegistrations,
@@ -153,6 +156,14 @@ export function TopNav({
       onNavigateToOrganizer()
     } else {
       window.location.hash = '#organizer'
+    }
+  }
+
+  const handleNotificationConversation = (conversationId: string) => {
+    if (onNavigateToConversation) {
+      onNavigateToConversation(conversationId)
+    } else {
+      window.location.hash = `#community/conv/${conversationId}`
     }
   }
 
@@ -260,6 +271,10 @@ export function TopNav({
           <div className="hidden md:flex items-center gap-3">
             {session ? (
               <div className="flex items-center gap-2">
+                <NotificationBellPanel
+                  session={session}
+                  onNavigateToConversation={handleNotificationConversation}
+                />
                 {isUniversity && (
                   <button
                     type="button"
@@ -317,6 +332,12 @@ export function TopNav({
 
           {/* Mobile Navigation Controls */}
           <div className="flex md:hidden items-center gap-2">
+            {session && (
+              <NotificationBellPanel
+                session={session}
+                onNavigateToConversation={handleNotificationConversation}
+              />
+            )}
             {session && (
               <button
                 type="button"
