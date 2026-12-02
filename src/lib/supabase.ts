@@ -120,6 +120,67 @@ export function getSupabasePublicCredentials(): {
   }
 }
 
+const TAB_ID_STORAGE_KEY = 'hackhit_tab_session_id'
+
+/**
+ * Generates or retrieves an identifier strictly scoped to the current browser tab
+ * via window.sessionStorage so each tab maintains an independent auth storageKey
+ * and BroadcastChannel without overwriting or syncing sessions across tabs.
+ */
+function getTabAuthStorageKey(): string {
+  if (typeof window === 'undefined') {
+    return 'sb-hackhit-auth-ssr'
+  }
+  try {
+    let tabId = window.sessionStorage.getItem(TAB_ID_STORAGE_KEY)
+    if (!tabId) {
+      tabId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+      window.sessionStorage.setItem(TAB_ID_STORAGE_KEY, tabId)
+    }
+    return `sb-hackhit-tab-${tabId}`
+  } catch {
+    return 'sb-hackhit-tab-memory'
+  }
+}
+
+const memoryTabStorage = new Map<string, string>()
+
+/**
+ * Session-scoped storage adapter backed exclusively by window.sessionStorage
+ * (never falls back to shared localStorage for authentication tokens).
+ */
+const tabSessionStorage = {
+  getItem(key: string): string | null {
+    if (typeof window === 'undefined') return memoryTabStorage.get(key) ?? null
+    try {
+      return window.sessionStorage.getItem(key)
+    } catch {
+      return memoryTabStorage.get(key) ?? null
+    }
+  },
+  setItem(key: string, value: string): void {
+    memoryTabStorage.set(key, value)
+    if (typeof window === 'undefined') return
+    try {
+      window.sessionStorage.setItem(key, value)
+    } catch {
+      // Ignore storage quota errors in restricted contexts
+    }
+  },
+  removeItem(key: string): void {
+    memoryTabStorage.delete(key)
+    if (typeof window === 'undefined') return
+    try {
+      window.sessionStorage.removeItem(key)
+    } catch {
+      // Ignore storage cleanup errors in restricted contexts
+    }
+  },
+}
+
 /**
  * Initialize client instance safely.
  * If credentials are not configured, client is null to prevent runtime exceptions on page load.
@@ -131,6 +192,8 @@ if (initialStatus.isConfigured) {
   try {
     clientInstance = createClient(rawUrl, rawKey, {
       auth: {
+        storage: tabSessionStorage,
+        storageKey: getTabAuthStorageKey(),
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,

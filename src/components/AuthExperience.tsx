@@ -352,7 +352,7 @@ export function AuthExperience({
 
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/#reset-password`,
+        redirectTo: `${window.location.origin}/reset-password`,
       })
 
       if (error) {
@@ -441,6 +441,13 @@ export function AuthExperience({
     setIsGoogleLoading(true)
 
     try {
+      if (redirectTarget) {
+        try {
+          window.sessionStorage.setItem('hackhit_post_login_redirect', redirectTarget)
+        } catch {
+          // Ignore storage errors
+        }
+      }
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
