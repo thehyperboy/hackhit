@@ -36,7 +36,12 @@ import {
   type InboxConversation,
   type InboxPeer,
 } from '../lib/inbox'
-import { BTN_BLACK, BTN_WHITE, BTN_YELLOW } from '../lib/buttonStyles'
+import {
+  MSG_BTN_PRIMARY_PILL,
+  MSG_BTN_SECONDARY_ICON,
+  MSG_BTN_SECONDARY_PILL,
+  MSG_BTN_SELECTED_PILL,
+} from './messagesButtonStyles'
 
 interface GroupInfoModalProps {
   isOpen: boolean
@@ -343,9 +348,9 @@ export function GroupInfoModal({
             type="button"
             onClick={onClose}
             aria-label="Close group details"
-            className={`${BTN_WHITE} h-8 w-8 p-0`}
+            className={MSG_BTN_SECONDARY_ICON}
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
@@ -408,12 +413,12 @@ export function GroupInfoModal({
                   <button
                     type="submit"
                     disabled={isSavingTitle || !titleInput.trim()}
-                    className={`${BTN_YELLOW} px-3.5 py-1.5 text-[11px] shrink-0`}
+                    className={`${MSG_BTN_PRIMARY_PILL} shrink-0`}
                   >
                     {isSavingTitle ? (
-                      <Loader2 size={12} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" />
                     ) : (
-                      <Check size={12} />
+                      <Check size={14} />
                     )}
                     <span>Rename</span>
                   </button>
@@ -431,12 +436,12 @@ export function GroupInfoModal({
                     type="button"
                     disabled={isUpdatingImage}
                     onClick={() => fileInputRef.current?.click()}
-                    className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                    className={MSG_BTN_SECONDARY_PILL}
                   >
                     {isUpdatingImage ? (
-                      <Loader2 size={12} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" />
                     ) : (
-                      <ImagePlus size={12} />
+                      <ImagePlus size={14} />
                     )}
                     <span>Update Image</span>
                   </button>
@@ -446,9 +451,9 @@ export function GroupInfoModal({
                       type="button"
                       disabled={isUpdatingImage}
                       onClick={() => void handleClearGroupImage()}
-                      className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                      className={MSG_BTN_SECONDARY_PILL}
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={14} />
                       <span>Remove Image</span>
                     </button>
                   )}
@@ -460,9 +465,11 @@ export function GroupInfoModal({
                       setSelectedNewIds([])
                       setShowAddMembers((prev) => !prev)
                     }}
-                    className={`${BTN_BLACK} px-3 py-1.5 text-[11px] ml-auto`}
+                    className={`${
+                      showAddMembers ? MSG_BTN_SELECTED_PILL : MSG_BTN_PRIMARY_PILL
+                    } ml-auto`}
                   >
-                    <UserPlus size={12} />
+                    <UserPlus size={14} />
                     <span>{showAddMembers ? 'Close Add' : 'Add Members'}</span>
                   </button>
                 </div>
@@ -515,7 +522,7 @@ export function GroupInfoModal({
                         type="button"
                         onClick={() => handleToggleCandidate(student.id)}
                         className={`w-full flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#050505] px-3 py-2 text-left cursor-pointer ${
-                          checked ? 'bg-[#F5F04A]' : 'bg-[#E9E7D8]/50 hover:bg-[#E9E7D8]'
+                          checked ? 'bg-[#FBF6BE]' : 'bg-[#E9E7D8]/50 hover:bg-[#E9E7D8]'
                         }`}
                       >
                         <div className="min-w-0">
@@ -544,12 +551,12 @@ export function GroupInfoModal({
                   type="button"
                   disabled={selectedNewIds.length === 0 || isAddingMembers}
                   onClick={() => void handleConfirmAddMembers()}
-                  className={`${BTN_YELLOW} px-4 py-1.5 text-xs`}
+                  className={MSG_BTN_PRIMARY_PILL}
                 >
                   {isAddingMembers ? (
-                    <Loader2 size={12} className="animate-spin" />
+                    <Loader2 size={14} className="animate-spin" />
                   ) : (
-                    <UserPlus size={12} />
+                    <UserPlus size={14} />
                   )}
                   <span>
                     Add Selected ({selectedNewIds.length})
@@ -629,9 +636,9 @@ export function GroupInfoModal({
                           onClick={() => onOpenStudentProfile(member.userId)}
                           title={`View ${member.fullName} profile`}
                           aria-label={`View ${member.fullName} profile`}
-                          className={`${BTN_WHITE} h-7 w-7 p-0`}
+                          className={MSG_BTN_SECONDARY_ICON}
                         >
-                          <User size={12} />
+                          <User size={15} />
                         </button>
 
                         {isAdmin && !isMe && !isMemberAdmin && (
@@ -641,7 +648,7 @@ export function GroupInfoModal({
                               disabled={isBusy}
                               onClick={() => void handleTransferAdmin(member)}
                               title={`Transfer Admin to ${member.fullName}`}
-                              className={`${BTN_YELLOW} px-2 py-1 text-[10px]`}
+                              className={`${MSG_BTN_PRIMARY_PILL} !px-3`}
                             >
                               Make Admin
                             </button>
@@ -651,12 +658,12 @@ export function GroupInfoModal({
                               onClick={() => void handleRemoveMember(member)}
                               title={`Remove ${member.fullName}`}
                               aria-label={`Remove ${member.fullName}`}
-                              className={`${BTN_BLACK} h-7 w-7 p-0`}
+                              className={MSG_BTN_SECONDARY_ICON}
                             >
                               {isBusy ? (
-                                <Loader2 size={11} className="animate-spin" />
+                                <Loader2 size={14} className="animate-spin" />
                               ) : (
-                                <UserMinus size={12} />
+                                <UserMinus size={15} />
                               )}
                             </button>
                           </>
@@ -675,9 +682,9 @@ export function GroupInfoModal({
               <button
                 type="button"
                 onClick={() => setConfirmLeaveOpen(true)}
-                className={`${BTN_BLACK} px-4 py-2 text-xs`}
+                className={MSG_BTN_SECONDARY_PILL}
               >
-                <LogOut size={13} />
+                <LogOut size={14} />
                 <span>Leave Group</span>
               </button>
             ) : (
@@ -719,12 +726,12 @@ export function GroupInfoModal({
                     type="button"
                     disabled={isLeaving}
                     onClick={() => void handleLeaveGroup()}
-                    className={`${BTN_BLACK} px-4 py-1.5 text-xs`}
+                    className={MSG_BTN_PRIMARY_PILL}
                   >
                     {isLeaving ? (
-                      <Loader2 size={12} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" />
                     ) : (
-                      <LogOut size={12} />
+                      <LogOut size={14} />
                     )}
                     <span>{isLeaving ? 'Leaving...' : 'Confirm Leave'}</span>
                   </button>
@@ -732,7 +739,7 @@ export function GroupInfoModal({
                     type="button"
                     disabled={isLeaving}
                     onClick={() => setConfirmLeaveOpen(false)}
-                    className={`${BTN_WHITE} px-4 py-1.5 text-xs`}
+                    className={MSG_BTN_SECONDARY_PILL}
                   >
                     Cancel
                   </button>

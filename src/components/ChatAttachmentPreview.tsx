@@ -20,7 +20,10 @@ import {
   isImageAttachmentMime,
   type MessageAttachment,
 } from '../lib/inbox'
-import { BTN_BLACK, BTN_WHITE } from '../lib/buttonStyles'
+import {
+  MSG_BTN_PRIMARY_PILL,
+  MSG_BTN_SECONDARY_PILL,
+} from './messagesButtonStyles'
 
 interface ChatAttachmentPreviewProps {
   attachment: MessageAttachment
@@ -151,9 +154,9 @@ export function ChatAttachmentPreview({
                 setUrlError(null)
                 setReloadToken((n) => n + 1)
               }}
-              className={`${BTN_BLACK} mt-2 px-2.5 py-1 text-[10px]`}
+              className={`${MSG_BTN_PRIMARY_PILL} mt-2`}
             >
-              <RefreshCw size={11} />
+              <RefreshCw size={12} />
               <span>Retry</span>
             </button>
           </div>
@@ -181,25 +184,25 @@ export function ChatAttachmentPreview({
         </div>
 
         {!isOptimistic && !urlError && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => void handleOpen()}
-              className={`${BTN_WHITE} px-2.5 py-1 text-[10px]`}
+              className={MSG_BTN_SECONDARY_PILL}
             >
-              <ExternalLink size={11} />
+              <ExternalLink size={13} />
               <span>Open</span>
             </button>
             <button
               type="button"
               disabled={isDownloading}
               onClick={() => void handleDownload()}
-              className={`${BTN_BLACK} px-2.5 py-1 text-[10px]`}
+              className={MSG_BTN_PRIMARY_PILL}
             >
               {isDownloading ? (
-                <Loader2 size={11} className="animate-spin" />
+                <Loader2 size={13} className="animate-spin" />
               ) : (
-                <Download size={11} />
+                <Download size={13} />
               )}
               <span>Download</span>
             </button>
@@ -232,25 +235,25 @@ export function ChatAttachmentPreview({
       </div>
 
       {!isOptimistic && (
-        <div className="mt-2.5 flex items-center gap-1.5">
+        <div className="mt-2.5 flex items-center gap-2">
           <button
             type="button"
             onClick={() => void handleOpen()}
-            className={`${BTN_WHITE} px-2.5 py-1 text-[10px]`}
+            className={MSG_BTN_SECONDARY_PILL}
           >
-            <ExternalLink size={11} />
+            <ExternalLink size={13} />
             <span>Open</span>
           </button>
           <button
             type="button"
             disabled={isDownloading}
             onClick={() => void handleDownload()}
-            className={`${BTN_BLACK} px-2.5 py-1 text-[10px]`}
+            className={MSG_BTN_PRIMARY_PILL}
           >
             {isDownloading ? (
-              <Loader2 size={11} className="animate-spin" />
+              <Loader2 size={13} className="animate-spin" />
             ) : (
-              <Download size={11} />
+              <Download size={13} />
             )}
             <span>Download</span>
           </button>

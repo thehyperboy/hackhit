@@ -77,7 +77,12 @@ import {
   type ParticipantReceipt,
   type TypingUserInfo,
 } from '../lib/inbox'
-import { BTN_BLACK, BTN_WHITE, BTN_YELLOW } from '../lib/buttonStyles'
+import {
+  MSG_BTN_PRIMARY_ICON,
+  MSG_BTN_PRIMARY_PILL,
+  MSG_BTN_SECONDARY_ICON,
+  MSG_BTN_SECONDARY_PILL,
+} from './messagesButtonStyles'
 
 export interface CommunityInboxProps {
   session: Session | null
@@ -1265,21 +1270,21 @@ export function CommunityInbox({
                 <button
                   type="button"
                   onClick={() => onNavigateToLogin('community')}
-                  className={`${BTN_BLACK} px-6 py-2.5 text-xs`}
+                  className={MSG_BTN_PRIMARY_PILL}
                 >
                   Sign In to Inbox
                 </button>
                 <button
                   type="button"
                   onClick={onNavigateToSignup}
-                  className={`${BTN_YELLOW} px-6 py-2.5 text-xs`}
+                  className={MSG_BTN_SECONDARY_PILL}
                 >
                   Create Student Account
                 </button>
                 <button
                   type="button"
                   onClick={onNavigateToFeed}
-                  className={`${BTN_WHITE} px-5 py-2.5 text-xs`}
+                  className={MSG_BTN_SECONDARY_PILL}
                 >
                   <Newspaper size={14} />
                   <span>Campus Feed</span>
@@ -1327,7 +1332,7 @@ export function CommunityInbox({
                 <button
                   type="button"
                   onClick={handleManualRefresh}
-                  className={`${BTN_YELLOW} px-5 py-2.5 text-xs`}
+                  className={MSG_BTN_PRIMARY_PILL}
                 >
                   <RefreshCw size={14} />
                   <span>Check Schema Again</span>
@@ -1335,7 +1340,7 @@ export function CommunityInbox({
                 <button
                   type="button"
                   onClick={onNavigateToFeed}
-                  className={`${BTN_BLACK} px-5 py-2.5 text-xs`}
+                  className={MSG_BTN_SECONDARY_PILL}
                 >
                   <Newspaper size={14} />
                   <span>Open Campus Feed</span>
@@ -1351,14 +1356,14 @@ export function CommunityInbox({
               aria-label="Conversations sidebar"
               className={`${
                 selectedConversationId ? 'hidden md:flex' : 'flex'
-              } w-full md:w-[340px] lg:w-[390px] shrink-0 flex-col min-h-0 bg-[#fffef8] md:border-r-[2.5px] border-[#050505]`}
+              } w-full md:w-[360px] lg:w-[410px] shrink-0 flex-col min-h-0 bg-[#fffef8] md:border-r-[2.5px] border-[#050505]`}
             >
               {/* Sidebar Profile & Actions Header */}
-              <div className="px-4 py-3.5 border-b-[2px] border-[#050505] bg-[#fffef8] flex items-center justify-between gap-2">
+              <div className="h-[72px] px-3 sm:px-4 border-b-[2.5px] border-[#050505] bg-[#fffef8] flex items-center justify-between gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => onNavigateToProfile?.(currentUserId)}
-                  className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                  className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f04a]"
                   title="Open your student profile"
                 >
                   <AvatarCircle
@@ -1372,7 +1377,7 @@ export function CommunityInbox({
                         {currentUserProfile?.full_name || 'Student Inbox'}
                       </span>
                       {totalUnreadCount > 0 && (
-                        <span className="rounded-full border border-[#050505] bg-[#F5F04A] px-1.5 py-0.5 text-[10px] font-black leading-none text-[#050505]">
+                        <span className="rounded-full border border-[#050505] bg-[#f6f04a] px-1.5 py-0.5 text-[10px] font-black leading-none text-[#050505]">
                           {totalUnreadCount}
                         </span>
                       )}
@@ -1383,34 +1388,35 @@ export function CommunityInbox({
                   </div>
                 </button>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={onNavigateToFeed}
                     title="Open Campus Feed"
-                    className={`${BTN_WHITE} px-2.5 py-1.5 text-[11px]`}
+                    aria-label="Feed"
+                    className={`${MSG_BTN_SECONDARY_PILL} min-w-[68px] sm:min-w-[74px] !px-2.5 text-[11px]`}
                   >
-                    <Newspaper size={14} />
-                    <span className="hidden sm:inline">Feed</span>
+                    <Newspaper size={14} className="shrink-0" />
+                    <span>Feed</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsCreateGroupOpen(true)}
                     title="Create Group"
                     aria-label="Create Group"
-                    className={`${BTN_YELLOW} px-2.5 py-1.5 text-[11px]`}
+                    className={`${MSG_BTN_SECONDARY_PILL} min-w-[68px] sm:min-w-[74px] !px-2.5 text-[11px]`}
                   >
-                    <Users size={14} />
-                    <span className="hidden sm:inline">Group</span>
+                    <Users size={14} className="shrink-0" />
+                    <span>Group</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleOpenNewMessage}
                     title="New Message"
                     aria-label="New Message"
-                    className={`${BTN_BLACK} px-2.5 py-1.5 text-[11px]`}
+                    className={`${MSG_BTN_PRIMARY_PILL} min-w-[68px] sm:min-w-[74px] !px-2.5 text-[11px]`}
                   >
-                    <SquarePen size={14} />
+                    <SquarePen size={14} className="shrink-0" />
                     <span>New</span>
                   </button>
                 </div>
@@ -1421,7 +1427,7 @@ export function CommunityInbox({
                 <div className="relative flex items-center">
                   <Search
                     size={15}
-                    className="pointer-events-none absolute left-3 text-[#050505]/60"
+                    className="pointer-events-none absolute left-3.5 text-[#050505]/65"
                   />
                   <input
                     type="search"
@@ -1429,16 +1435,16 @@ export function CommunityInbox({
                     onChange={(e) => setConversationSearch(e.target.value)}
                     placeholder="Search conversations..."
                     aria-label="Search conversations"
-                    className="w-full rounded-xl border-[2px] border-[#050505] bg-[#E9E7D8]/70 pl-9 pr-8 py-2 text-xs font-semibold text-[#050505] placeholder:text-[#050505]/50 focus:bg-[#FFFFFF] focus:outline-none"
+                    className="h-10 w-full rounded-full border-[2.5px] border-[#050505] bg-[#E9E7D8] pl-9 pr-10 text-xs font-semibold text-[#050505] placeholder:text-[#050505]/50 focus:bg-[#FFFFFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f04a] transition-colors"
                   />
                   {conversationSearch && (
                     <button
                       type="button"
                       onClick={() => setConversationSearch('')}
                       aria-label="Clear search"
-                      className="absolute right-2 grid h-6 w-6 place-items-center rounded-full text-[#050505] hover:bg-[#F5F04A] cursor-pointer"
+                      className="absolute right-2 grid h-6 w-6 place-items-center rounded-full border-[1.5px] border-[#050505] bg-[#f6f04a] text-[#050505] hover:bg-[#050505] hover:text-[#f6f04a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] cursor-pointer"
                     >
-                      <X size={13} />
+                      <X size={12} />
                     </button>
                   )}
                 </div>
@@ -1472,15 +1478,15 @@ export function CommunityInbox({
                     <button
                       type="button"
                       onClick={handleManualRefresh}
-                      className={`${BTN_BLACK} mt-3 px-4 py-1.5 text-[11px]`}
+                      className={`${MSG_BTN_PRIMARY_PILL} mt-3`}
                     >
-                      <RefreshCw size={12} />
+                      <RefreshCw size={13} />
                       <span>Retry</span>
                     </button>
                   </div>
                 ) : conversations.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-14 px-6 text-center">
-                    <div className="grid h-14 w-14 place-items-center rounded-2xl border-[2px] border-[#050505] bg-[#F5F04A] text-[#050505] shadow-[3px_3px_0_#050505]">
+                    <div className="grid h-14 w-14 place-items-center rounded-2xl border-[2.5px] border-[#050505] bg-[#f6f04a] text-[#050505] shadow-[3px_3px_0_#050505]">
                       <MessageSquare size={24} />
                     </div>
                     <h2 className="mt-4 text-sm font-black uppercase tracking-wide text-[#050505]">
@@ -1493,7 +1499,7 @@ export function CommunityInbox({
                       <button
                         type="button"
                         onClick={handleOpenNewMessage}
-                        className={`${BTN_BLACK} px-4 py-2 text-xs`}
+                        className={MSG_BTN_PRIMARY_PILL}
                       >
                         <SquarePen size={14} />
                         <span>Start a Chat</span>
@@ -1501,7 +1507,7 @@ export function CommunityInbox({
                       <button
                         type="button"
                         onClick={() => setIsCreateGroupOpen(true)}
-                        className={`${BTN_YELLOW} px-4 py-2 text-xs`}
+                        className={MSG_BTN_SECONDARY_PILL}
                       >
                         <Users size={14} />
                         <span>Create Group</span>
@@ -1536,9 +1542,9 @@ export function CommunityInbox({
                           <button
                             type="button"
                             onClick={() => handleSelectConversation(conv.conversationId)}
-                            className={`w-full px-4 py-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                            className={`w-full px-4 py-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#050505] ${
                               isActive
-                                ? 'bg-[#F5F04A] text-[#050505] border-l-[4px] border-l-[#050505]'
+                                ? 'bg-[#FBF6BE] text-[#050505] border-l-[4px] border-l-[#050505]'
                                 : 'bg-[#fffef8] text-[#050505] hover:bg-[#E9E7D8]/70'
                             }`}
                           >
@@ -1652,7 +1658,7 @@ export function CommunityInbox({
                       <button
                         type="button"
                         onClick={handleOpenNewMessage}
-                        className={`${BTN_BLACK} px-5 py-2.5 text-xs`}
+                        className={MSG_BTN_PRIMARY_PILL}
                       >
                         <SquarePen size={14} />
                         <span>Send Message</span>
@@ -1660,7 +1666,7 @@ export function CommunityInbox({
                       <button
                         type="button"
                         onClick={() => setIsCreateGroupOpen(true)}
-                        className={`${BTN_YELLOW} px-5 py-2.5 text-xs`}
+                        className={MSG_BTN_SECONDARY_PILL}
                       >
                         <Users size={14} />
                         <span>Create Group</span>
@@ -1668,7 +1674,7 @@ export function CommunityInbox({
                       <button
                         type="button"
                         onClick={onNavigateToFeed}
-                        className={`${BTN_WHITE} px-5 py-2.5 text-xs`}
+                        className={MSG_BTN_SECONDARY_PILL}
                       >
                         <Newspaper size={14} />
                         <span>Browse Campus Feed</span>
@@ -1680,13 +1686,13 @@ export function CommunityInbox({
                 /* Selected Conversation Chat View */
                 <>
                   {/* Conversation Header */}
-                  <header className="px-3 sm:px-5 py-3 border-b-[2.5px] border-[#050505] bg-[#fffef8] flex items-center justify-between gap-3 shrink-0">
+                  <header className="h-[72px] px-3 sm:px-5 border-b-[2.5px] border-[#050505] bg-[#fffef8] flex items-center justify-between gap-3 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <button
                         type="button"
                         onClick={() => setSelectedConversationId(null)}
                         aria-label="Back to conversations"
-                        className={`${BTN_WHITE} md:hidden h-9 w-9 p-0`}
+                        className={`${MSG_BTN_SECONDARY_ICON} md:hidden`}
                       >
                         <ArrowLeft size={16} />
                       </button>
@@ -1698,7 +1704,7 @@ export function CommunityInbox({
                             ? setIsGroupInfoOpen(true)
                             : handleOpenPeerProfile(selectedConversation.otherUser?.id)
                         }
-                        className="flex items-center gap-3 min-w-0 text-left group cursor-pointer"
+                        className="flex items-center gap-3 min-w-0 text-left group cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f04a]"
                       >
                         {selectedConversation.type === 'group' &&
                         !selectedConversation.avatarUrl ? (
@@ -1763,6 +1769,8 @@ export function CommunityInbox({
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span
+                        role="status"
+                        aria-live="polite"
                         title={
                           combinedConnectionStatus === 'subscribed'
                             ? 'Real-time updates connected'
@@ -1770,14 +1778,24 @@ export function CommunityInbox({
                               ? 'Network offline — waiting to reconnect'
                               : 'Reconnecting real-time channel'
                         }
-                        className={`hidden sm:inline-flex items-center gap-1 rounded-full border border-[#050505] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider ${
+                        className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border-[2px] border-[#050505] px-3 py-1 text-[10px] font-black uppercase tracking-wider select-none pointer-events-none cursor-default ${
                           combinedConnectionStatus === 'subscribed'
-                            ? 'bg-[#F5F04A] text-[#050505]'
+                            ? 'bg-[#FBF6BE] text-[#050505]'
                             : combinedConnectionStatus === 'disconnected'
-                              ? 'bg-[#050505] text-[#F5F04A]'
+                              ? 'bg-[#050505] text-[#f6f04a]'
                               : 'bg-[#E9E7D8] text-[#050505]'
                         }`}
                       >
+                        <span
+                          aria-hidden="true"
+                          className={`h-2 w-2 rounded-full ${
+                            combinedConnectionStatus === 'subscribed'
+                              ? 'bg-[#050505]'
+                              : combinedConnectionStatus === 'disconnected'
+                                ? 'bg-[#f6f04a]'
+                                : 'bg-[#050505]/50'
+                          }`}
+                        />
                         {combinedConnectionStatus === 'subscribed' ? (
                           <Wifi size={11} />
                         ) : (
@@ -1805,18 +1823,19 @@ export function CommunityInbox({
                         }}
                         aria-label="Refresh chat"
                         title="Refresh chat"
-                        className={`${BTN_WHITE} h-9 w-9 p-0`}
+                        className={MSG_BTN_SECONDARY_ICON}
                       >
-                        <RefreshCw size={14} />
+                        <RefreshCw size={15} />
                       </button>
 
                       {selectedConversation.type === 'group' ? (
                         <button
                           type="button"
                           onClick={() => setIsGroupInfoOpen(true)}
-                          className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                          aria-label="Group Info"
+                          className={`${MSG_BTN_SECONDARY_PILL} !w-10 sm:!w-auto !px-0 sm:!px-3.5 !rounded-[12px] sm:!rounded-full text-xs`}
                         >
-                          <Settings size={13} />
+                          <Settings size={14} className="shrink-0" />
                           <span className="hidden sm:inline">Group Info</span>
                         </button>
                       ) : (
@@ -1826,9 +1845,10 @@ export function CommunityInbox({
                             onClick={() =>
                               handleOpenPeerProfile(selectedConversation.otherUser?.id)
                             }
-                            className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                            aria-label="Profile"
+                            className={`${MSG_BTN_SECONDARY_PILL} !w-10 sm:!w-auto !px-0 sm:!px-3.5 !rounded-[12px] sm:!rounded-full text-xs`}
                           >
-                            <User size={13} />
+                            <User size={14} className="shrink-0" />
                             <span className="hidden sm:inline">Profile</span>
                           </button>
                         )
@@ -1855,9 +1875,9 @@ export function CommunityInbox({
                               selectedConversation.conversationId
                             )
                           }
-                          className={`${BTN_BLACK} mt-3 px-4 py-1.5 text-[11px]`}
+                          className={`${MSG_BTN_PRIMARY_PILL} mt-3`}
                         >
-                          <RefreshCw size={12} />
+                          <RefreshCw size={13} />
                           <span>Retry</span>
                         </button>
                       </div>
@@ -1946,10 +1966,10 @@ export function CommunityInbox({
                               </button>
                             )}
                             <div
-                              className={`max-w-[82%] sm:max-w-[70%] rounded-2xl border-[2px] border-[#050505] px-3.5 py-2.5 shadow-[2px_2px_0_#050505] ${
+                              className={`max-w-[82%] sm:max-w-[70%] rounded-2xl px-3.5 py-2.5 ${
                                 isMine
-                                  ? 'bg-[#F5F04A] text-[#050505] rounded-br-sm'
-                                  : 'bg-[#fffef8] text-[#050505] rounded-bl-sm'
+                                  ? 'border-[2px] border-[#050505] shadow-[2px_2px_0_#050505] bg-[#F5F04A] text-[#050505] rounded-br-sm'
+                                  : 'border-[2.5px] border-[#050505] shadow-[3px_3px_0_#050505] bg-[#E9E7D8] text-[#050505] rounded-bl-sm'
                               } ${msg.optimisticStatus === 'sending' ? 'opacity-85' : ''}`}
                             >
                               {msg.attachments &&
@@ -2018,18 +2038,18 @@ export function CommunityInbox({
                               </div>
 
                               {isMine && msg.optimisticStatus === 'failed' && (
-                                <div className="mt-1.5 flex items-center justify-end gap-1.5 border-t border-[#050505]/20 pt-1.5">
+                                <div className="mt-2 flex items-center justify-end gap-2 border-t border-[#050505]/20 pt-2">
                                   <button
                                     type="button"
                                     onClick={() => handleRetryFailedMessage(msg)}
-                                    className={`${BTN_BLACK} px-2.5 py-1 text-[10px]`}
+                                    className={`${MSG_BTN_PRIMARY_PILL} !px-3.5`}
                                   >
                                     Retry
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDismissFailedMessage(msg.id)}
-                                    className={`${BTN_WHITE} px-2.5 py-1 text-[10px]`}
+                                    className={`${MSG_BTN_SECONDARY_PILL} !px-3.5`}
                                   >
                                     Remove
                                   </button>
@@ -2104,7 +2124,7 @@ export function CommunityInbox({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-2 shrink-0">
                             {pendingAttachment.status === 'failed' && (
                               <button
                                 type="button"
@@ -2117,9 +2137,9 @@ export function CommunityInbox({
                                     createMessageNonce()
                                   )
                                 }}
-                                className={`${BTN_BLACK} px-2.5 py-1 text-[10px]`}
+                                className={`${MSG_BTN_PRIMARY_PILL} !px-3.5`}
                               >
-                                <RefreshCw size={11} />
+                                <RefreshCw size={12} />
                                 <span>Retry</span>
                               </button>
                             )}
@@ -2131,9 +2151,9 @@ export function CommunityInbox({
                                   ? 'Cancel upload'
                                   : 'Remove attachment'
                               }
-                              className={`${BTN_WHITE} px-2.5 py-1 text-[10px]`}
+                              className={`${MSG_BTN_SECONDARY_PILL} !px-3.5`}
                             >
-                              <X size={12} />
+                              <X size={13} />
                               <span>
                                 {pendingAttachment.status === 'uploading'
                                   ? 'Cancel'
@@ -2154,7 +2174,7 @@ export function CommunityInbox({
                       </div>
                     )}
 
-                    <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                    <form onSubmit={handleSendMessage} className="flex items-center gap-2.5">
                       <input
                         ref={attachmentInputRef}
                         type="file"
@@ -2180,7 +2200,7 @@ export function CommunityInbox({
                         onClick={() => attachmentInputRef.current?.click()}
                         title="Attach image, PDF, or document (max 10 MB)"
                         aria-label="Attach file"
-                        className={`${BTN_WHITE} h-10 w-10 p-0 shrink-0`}
+                        className={MSG_BTN_SECONDARY_ICON}
                       >
                         <Paperclip size={16} />
                       </button>
@@ -2200,7 +2220,7 @@ export function CommunityInbox({
                               }...`
                         }
                         aria-label="Message input"
-                        className="flex-1 min-w-0 rounded-full border-[2px] border-[#050505] bg-[#E9E7D8]/70 px-4 py-2.5 text-sm font-medium text-[#050505] placeholder:text-[#050505]/50 focus:bg-[#FFFFFF] focus:outline-none"
+                        className="h-10 flex-1 min-w-0 rounded-full border-[2.5px] border-[#050505] bg-[#E9E7D8] pl-4 pr-5 text-sm font-medium text-[#050505] placeholder:text-[#050505]/55 focus:bg-[#FFFFFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#050505] focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f04a] transition-colors"
                       />
                       <button
                         type="submit"
@@ -2209,14 +2229,14 @@ export function CommunityInbox({
                           (!draft.trim() && !pendingAttachment)
                         }
                         aria-label="Send message"
-                        className={`${BTN_BLACK} px-4 sm:px-5 py-2.5 text-xs shrink-0`}
+                        className={`${MSG_BTN_PRIMARY_PILL} !px-4 sm:!px-5 shrink-0`}
                       >
                         {pendingAttachment?.status === 'uploading' ? (
-                          <Loader2 size={15} className="animate-spin" />
+                          <Loader2 size={15} className="animate-spin shrink-0" />
                         ) : (
-                          <Send size={15} />
+                          <Send size={15} className="shrink-0" />
                         )}
-                        <span className="hidden sm:inline">Send</span>
+                        <span>Send</span>
                       </button>
                     </form>
                   </footer>
@@ -2251,9 +2271,9 @@ export function CommunityInbox({
                 type="button"
                 onClick={() => setIsNewMessageOpen(false)}
                 aria-label="Close new message dialog"
-                className={`${BTN_WHITE} h-8 w-8 p-0`}
+                className={MSG_BTN_SECONDARY_ICON}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
@@ -2327,24 +2347,24 @@ export function CommunityInbox({
                       </div>
                     </button>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleOpenPeerProfile(student.id)}
                         aria-label={`View ${student.fullName} profile`}
                         title="View Student Profile"
-                        className={`${BTN_WHITE} h-8 w-8 p-0`}
+                        className={MSG_BTN_SECONDARY_ICON}
                       >
-                        <User size={13} />
+                        <User size={15} />
                       </button>
                       <button
                         type="button"
                         disabled={startingPeerId === student.id}
                         onClick={() => void handleStartDirectChat(student)}
-                        className={`${BTN_BLACK} px-3 py-1.5 text-[11px]`}
+                        className={`${MSG_BTN_PRIMARY_PILL} !px-3.5`}
                       >
                         {startingPeerId === student.id ? (
-                          <Loader2 size={12} className="animate-spin" />
+                          <Loader2 size={13} className="animate-spin" />
                         ) : (
                           <span>Message</span>
                         )}
@@ -2421,23 +2441,23 @@ export function CommunityInbox({
               <span className="truncate text-xs sm:text-sm font-black text-[#050505]">
                 {lightboxImage.fileName}
               </span>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <a
                   href={lightboxImage.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={`${BTN_WHITE} px-3 py-1 text-[11px]`}
+                  className={MSG_BTN_SECONDARY_PILL}
                 >
-                  <ExternalLink size={12} />
+                  <ExternalLink size={13} />
                   <span>Open Tab</span>
                 </a>
                 <button
                   type="button"
                   onClick={() => setLightboxImage(null)}
                   aria-label="Close image preview"
-                  className={`${BTN_BLACK} h-8 w-8 p-0`}
+                  className={MSG_BTN_PRIMARY_ICON}
                 >
-                  <X size={14} />
+                  <X size={15} />
                 </button>
               </div>
             </div>

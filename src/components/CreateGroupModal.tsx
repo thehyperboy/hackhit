@@ -24,7 +24,11 @@ import {
   uploadGroupImage,
   type InboxPeer,
 } from '../lib/inbox'
-import { BTN_BLACK, BTN_WHITE, BTN_YELLOW } from '../lib/buttonStyles'
+import {
+  MSG_BTN_PRIMARY_PILL,
+  MSG_BTN_SECONDARY_ICON,
+  MSG_BTN_SECONDARY_PILL,
+} from './messagesButtonStyles'
 
 interface CreateGroupModalProps {
   isOpen: boolean
@@ -214,9 +218,9 @@ export function CreateGroupModal({
                   setStep('compose')
                 }}
                 aria-label="Back to group setup"
-                className={`${BTN_WHITE} h-8 w-8 p-0`}
+                className={MSG_BTN_SECONDARY_ICON}
               >
-                <ArrowLeft size={14} />
+                <ArrowLeft size={15} />
               </button>
             )}
             <h2
@@ -231,9 +235,9 @@ export function CreateGroupModal({
             type="button"
             onClick={onClose}
             aria-label="Close create group modal"
-            className={`${BTN_WHITE} h-8 w-8 p-0`}
+            className={MSG_BTN_SECONDARY_ICON}
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 
@@ -287,18 +291,18 @@ export function CreateGroupModal({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                  className={MSG_BTN_SECONDARY_PILL}
                 >
-                  <ImagePlus size={13} />
+                  <ImagePlus size={14} />
                   <span>{imageFile ? 'Change Group Image' : 'Upload Group Image'}</span>
                 </button>
                 {imageFile && (
                   <button
                     type="button"
                     onClick={handleClearImage}
-                    className={`${BTN_WHITE} px-3 py-1.5 text-[11px]`}
+                    className={MSG_BTN_SECONDARY_PILL}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={14} />
                     <span>Remove</span>
                   </button>
                 )}
@@ -379,7 +383,7 @@ export function CreateGroupModal({
                       onClick={() => handleToggleStudent(student)}
                       className={`w-full flex items-center justify-between gap-3 rounded-2xl border-[2px] border-[#050505] p-2.5 text-left transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-[#F5F04A] text-[#050505]'
+                          ? 'bg-[#FBF6BE] text-[#050505]'
                           : 'bg-[#E9E7D8]/50 text-[#050505] hover:bg-[#E9E7D8]'
                       }`}
                     >
@@ -438,7 +442,7 @@ export function CreateGroupModal({
                   setSubmitError(null)
                   setStep('review')
                 }}
-                className={`${BTN_BLACK} px-4 py-2 text-xs`}
+                className={MSG_BTN_PRIMARY_PILL}
               >
                 <span>Review Group</span>
                 <ArrowRight size={14} />
@@ -520,7 +524,7 @@ export function CreateGroupModal({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setStep('compose')}
-                className={`${BTN_WHITE} px-4 py-2 text-xs`}
+                className={MSG_BTN_SECONDARY_PILL}
               >
                 <ArrowLeft size={14} />
                 <span>Back</span>
@@ -529,7 +533,7 @@ export function CreateGroupModal({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => void handleConfirmCreate()}
-                className={`${BTN_YELLOW} px-5 py-2 text-xs`}
+                className={MSG_BTN_PRIMARY_PILL}
               >
                 {isSubmitting ? (
                   <Loader2 size={14} className="animate-spin" />
