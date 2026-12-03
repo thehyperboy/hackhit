@@ -167,10 +167,18 @@ export function TopNav({
     }
   }
 
+  const rawOrgName =
+    typeof session?.user?.user_metadata?.organization_name === 'string'
+      ? session.user.user_metadata.organization_name.trim()
+      : ''
+  const rawFullName =
+    typeof session?.user?.user_metadata?.full_name === 'string'
+      ? session.user.user_metadata.full_name.trim()
+      : ''
   const displayName =
-    userDisplayName ||
-    session?.user?.user_metadata?.organization_name ||
-    session?.user?.user_metadata?.full_name ||
+    (typeof userDisplayName === 'string' && userDisplayName.trim()) ||
+    rawOrgName ||
+    rawFullName ||
     session?.user?.email?.split('@')[0] ||
     session?.user?.phone ||
     'My Profile'

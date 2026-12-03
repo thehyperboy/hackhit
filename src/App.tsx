@@ -14,6 +14,7 @@ import { HackathonDetails } from './components/HackathonDetails'
 import { HackathonRegistration } from './components/HackathonRegistration'
 import { MyRegistrations } from './components/MyRegistrations'
 import { OrganizerDashboard } from './components/OrganizerDashboard'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ProtectedRoute, AuthLoadingScreen } from './components/ProtectedRoute'
 import {
   useAuth,
@@ -921,13 +922,19 @@ function App() {
 
   return (
     <div className="site-shell min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
-      <ProtectedRoute
-        intendedPath={currentIntendedPath}
-        onRedirectToSignIn={preserveAndRedirectToSignIn}
-        fallback={renderLoginView()}
+      <ErrorBoundary
+        key={`${currentView}:${currentIntendedPath}:${session?.user?.id || 'anon'}`}
+        onNavigateHome={navigateToHome}
+        onSignOut={handleSignOut}
       >
-        {protectedContent}
-      </ProtectedRoute>
+        <ProtectedRoute
+          intendedPath={currentIntendedPath}
+          onRedirectToSignIn={preserveAndRedirectToSignIn}
+          fallback={renderLoginView()}
+        >
+          {protectedContent}
+        </ProtectedRoute>
+      </ErrorBoundary>
 
       {/* Global Student Profile Modal */}
       {selectedProfileId && (

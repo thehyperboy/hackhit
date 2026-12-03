@@ -321,6 +321,7 @@ export function OrganizerDashboard({
     return (
       <div className="site-shell min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
         <TopNav
+          currentView="organizer"
           session={session}
           onNavigateToHome={onNavigateToHome}
           onNavigateToCommunity={onNavigateToCommunity}
@@ -355,6 +356,7 @@ export function OrganizerDashboard({
     return (
       <div className="site-shell min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
         <TopNav
+          currentView="organizer"
           session={session}
           onNavigateToHome={onNavigateToHome}
           onNavigateToCommunity={onNavigateToCommunity}
@@ -415,6 +417,7 @@ export function OrganizerDashboard({
     return (
       <div className="site-shell min-h-screen bg-[#E9E7D8] text-[#050505] flex flex-col w-full">
         <TopNav
+          currentView="organizer"
           session={session}
           onNavigateToHome={onNavigateToHome}
           onNavigateToCommunity={onNavigateToCommunity}

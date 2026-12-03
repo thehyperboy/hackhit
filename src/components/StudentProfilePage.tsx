@@ -34,6 +34,7 @@ import { TopNav } from './TopNav'
 import { ImageCropModal } from './ImageCropModal'
 import type { Profile, Post } from '../lib/community'
 import {
+  ensureProfileExists,
   fetchProfileWithPosts,
   updateProfile,
   uploadAvatar,
@@ -139,16 +140,32 @@ export function StudentProfilePage({
         currentUserId || undefined
       )
 
+      let resolvedProfile = p && p.id ? p : null
+      if (!resolvedProfile && !err && isOwnProfile && session?.user) {
+        const ensured = await ensureProfileExists(session.user)
+        resolvedProfile = ensured && ensured.id ? ensured : null
+      }
+
       if (err) {
+        setProfile(null)
         setError(err)
-      } else if (p) {
-        setProfile(p)
+      } else if (resolvedProfile) {
+        setProfile(resolvedProfile)
         setPosts(pts)
-        setEditFullName(p.full_name || '')
-        setEditUniversity(p.university || '')
-        setEditBio(p.bio || '')
-        setEditSkills((p.skills || []).join(', '))
-        setEditInterests((p.interests || []).join(', '))
+        setEditFullName(resolvedProfile.full_name || '')
+        setEditUniversity(resolvedProfile.university || '')
+        setEditBio(resolvedProfile.bio || '')
+        setEditSkills((resolvedProfile.skills || []).join(', '))
+        setEditInterests((resolvedProfile.interests || []).join(', '))
+      } else if (isOwnProfile && session?.user) {
+        setProfile(null)
+        const metaName =
+          typeof session.user.user_metadata?.full_name === 'string'
+            ? session.user.user_metadata.full_name
+            : ''
+        setEditFullName(metaName || session.user.email?.split('@')[0] || '')
+      } else {
+        setProfile(null)
       }
 
       // If viewing own profile, also load registrations summary
@@ -168,7 +185,7 @@ export function StudentProfilePage({
       setIsLoading(false)
       setIsRefreshing(false)
     }
-  }, [effectiveUserId, currentUserId, isOwnProfile, isMalformedId])
+  }, [effectiveUserId, currentUserId, isOwnProfile, isMalformedId, session])
 
   useEffect(() => {
     loadProfile()
@@ -440,8 +457,123 @@ export function StudentProfilePage({
           </div>
         )}
 
-        {/* 3. INVALID IDENTIFIER / NOT FOUND FRIENDLY STATE */}
-        {!isLoading && (isMalformedId || (!profile && Boolean(rawTarget || session))) && (
+        {/* 3. OWN MISSING PROFILE ONBOARDING FALLBACK OR PEER NOT FOUND */}
+        {!isLoading && isOwnProfile && !isMalformedId && !profile && session?.user && (
+          <div className="rounded-[28px] border-[2.5px] border-[#050505] bg-[#fffef8] p-8 sm:p-12 shadow-[6px_6px_0_#050505] space-y-6">
+            <div className="flex items-start gap-4">
+              <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border-[2px] border-[#050505] bg-[#F5F04A] shadow-[3px_3px_0_#050505]">
+                <User size={28} className="text-[#050505]" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="display-font text-2xl sm:text-4xl uppercase text-[#050505]">
+                  Complete Your Student Profile
+                </h1>
+                <p className="text-xs sm:text-sm text-[#050505]/75 leading-relaxed">
+                  We couldn&apos;t load an existing profile row for your account yet. Set up your name and campus details below or retry loading.
+                </p>
+                {error && (
+                  <p className="text-xs font-bold text-red-700">{error}</p>
+                )}
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!session?.user || isSaving) return
+                const cleanName = editFullName.trim()
+                if (!cleanName) {
+                  setError('Full name is required.')
+                  return
+                }
+                setIsSaving(true)
+                setError(null)
+                try {
+                  const created = await ensureProfileExists({
+                    id: session.user.id,
+                    email: session.user.email,
+                    user_metadata: {
+                      ...session.user.user_metadata,
+                      full_name: cleanName,
+                    },
+                  })
+                  const targetId = created?.id || session.user.id
+                  const { profile: updated, error: updateErr } = await updateProfile(targetId, {
+                    full_name: cleanName,
+                    university: editUniversity.trim() || null,
+                    bio: editBio.trim() || null,
+                  })
+                  if (updateErr) {
+                    setError(updateErr)
+                  } else if (updated) {
+                    setProfile(updated)
+                    setSuccessMessage('Profile setup complete!')
+                  } else if (created) {
+                    setProfile(created)
+                  }
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Unable to save profile.')
+                } finally {
+                  setIsSaving(false)
+                }
+              }}
+              className="space-y-4 max-w-xl"
+            >
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-[#050505] mb-1">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full rounded-xl border-[2px] border-[#050505] bg-white px-4 py-2.5 text-sm font-semibold text-[#050505] focus:outline-none focus:ring-2 focus:ring-[#F5F04A]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-[#050505] mb-1">
+                  University / College (optional)
+                </label>
+                <input
+                  type="text"
+                  value={editUniversity}
+                  onChange={(e) => setEditUniversity(e.target.value)}
+                  placeholder="e.g., Malla Reddy University"
+                  className="w-full rounded-xl border-[2px] border-[#050505] bg-white px-4 py-2.5 text-sm font-semibold text-[#050505] focus:outline-none focus:ring-2 focus:ring-[#F5F04A]"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#F5F04A] px-6 text-xs font-black uppercase tracking-wider text-[#050505] shadow-[3px_3px_0_#050505] hover:bg-[#050505] hover:text-[#F5F04A] transition-colors disabled:opacity-60"
+                >
+                  {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                  <span>Save &amp; Continue</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadProfile(true)}
+                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border-[2px] border-[#050505] bg-white px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#E9E7D8] transition-colors"
+                >
+                  <RefreshCw size={14} />
+                  <span>Retry Load</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateToHome}
+                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border-[2px] border-[#050505] bg-[#E9E7D8] px-5 text-xs font-bold uppercase tracking-wider text-[#050505] shadow-[2px_2px_0_#050505] hover:bg-[#F5F04A] transition-colors"
+                >
+                  <span>Back to Home</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* 3b. INVALID IDENTIFIER / PEER NOT FOUND FRIENDLY STATE */}
+        {!isLoading && (isMalformedId || (!profile && !isOwnProfile && Boolean(rawTarget || session))) && (
           <div className="rounded-[28px] border-[2.5px] border-[#050505] bg-white p-8 sm:p-14 text-center shadow-[6px_6px_0_#050505] space-y-6">
             <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border-[2px] border-[#050505] bg-[#F5F04A] shadow-[3px_3px_0_#050505]">
               <AlertCircle size={32} className="text-[#050505]" />
@@ -799,10 +931,12 @@ export function StudentProfilePage({
                         <span className="inline-flex items-center gap-1 text-[11px] text-[#050505]/65">
                           <Calendar size={13} />
                           <span>
-                            Member since {new Date(profile.created_at).toLocaleDateString(undefined, {
-                              month: 'short',
-                              year: 'numeric',
-                            })}
+                            {profile.created_at && !Number.isNaN(Date.parse(profile.created_at))
+                              ? `Member since ${new Date(profile.created_at).toLocaleDateString(undefined, {
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}`
+                              : 'Campus Member'}
                           </span>
                         </span>
                       </div>

@@ -49,6 +49,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const initializeAuth = async () => {
+      const safetyTimer = window.setTimeout(() => {
+        if (isMounted && !initializedRef.current) {
+          initializedRef.current = true
+          setIsLoading(false)
+        }
+      }, 8000)
+
       try {
         const { data, error } = await client.auth.getSession()
         if (!isMounted) return
@@ -77,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!isMounted) return
         setSession(verifiedSession)
       } finally {
+        window.clearTimeout(safetyTimer)
         if (isMounted) {
           initializedRef.current = true
           setIsLoading(false)
