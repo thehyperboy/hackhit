@@ -285,10 +285,12 @@ export async function markAllNotificationsRead(): Promise<{
   }
 }
 
+let notificationChannelCounter = 0
+
 /**
  * Subscribes strictly to the signed-in user's own `public.notifications` changes
  * (`filter: recipient_id=eq.<userId>`). Supports live inserts, cross-tab read sync,
- * and automatic resync after reconnection without duplicate entries.
+ * and automatic resync after reconnection without duplicate entries or channel collisions.
  */
 export function subscribeToNotificationsRealtime(params: {
   userId: string
@@ -311,9 +313,10 @@ export function subscribeToNotificationsRealtime(params: {
   params.onStatusChange?.('connecting')
 
   let hadDisconnect = false
+  const channelTopic = `notifications:${validUserId}:${++notificationChannelCounter}`
 
   const channel = supabase
-    .channel(`notifications:${validUserId}`)
+    .channel(channelTopic)
     .on(
       'postgres_changes',
       {

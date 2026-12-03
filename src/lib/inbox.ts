@@ -992,6 +992,8 @@ export async function fetchConversationReceipts(
   }
 }
 
+let inboxSummaryChannelCounter = 0
+
 /**
  * Subscribes to authenticated user's own `conversation_participants` updates
  * (`filter: user_id=eq.<userId>`) so unread counts and previews sync live across chats
@@ -1017,7 +1019,7 @@ export function subscribeToInboxSummaryRealtime(params: {
   params.onStatusChange?.('connecting')
 
   const channel = supabase
-    .channel(`inbox-summary:${validUserId}`)
+    .channel(`inbox-summary:${validUserId}:${++inboxSummaryChannelCounter}`)
     .on(
       'postgres_changes',
       {
@@ -1078,69 +1080,92 @@ export function subscribeToConversationRealtime(params: {
   params.onStatusChange?.('connecting')
 
   let isSubscribed = false
+  let isCancelled = false
+  let activeChannel: ReturnType<typeof supabase.channel> | null = null
 
-  const channel = supabase
-    .channel(`conversation:${validConvId}`, {
-      config: {
-        private: true,
-        broadcast: { self: false },
-      },
-    })
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages',
-        filter: `conversation_id=eq.${validConvId}`,
-      },
-      (payload) => {
-        const row = payload.new as RawMessageRow | undefined
-        if (row && row.id && row.conversation_id === validConvId) {
-          params.onMessageInsert(mapMessageRow(row))
+  const topic = `conversation:${validConvId}`
+
+  const startSubscription = async () => {
+    const existing = supabase
+      .getChannels()
+      .find((c) => c.topic === `realtime:${topic}`)
+    if (existing) {
+      await supabase.removeChannel(existing)
+    }
+    if (isCancelled) return
+
+    const channel = supabase
+      .channel(topic, {
+        config: {
+          private: true,
+          broadcast: { self: false },
+        },
+      })
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `conversation_id=eq.${validConvId}`,
+        },
+        (payload) => {
+          const row = payload.new as RawMessageRow | undefined
+          if (row && row.id && row.conversation_id === validConvId) {
+            params.onMessageInsert(mapMessageRow(row))
+          }
         }
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'conversation_participants',
-        filter: `conversation_id=eq.${validConvId}`,
-      },
-      () => {
-        params.onReceiptUpdate()
-      }
-    )
-    .on('broadcast', { event: 'typing' }, (eventPayload) => {
-      const payload = (eventPayload?.payload || {}) as {
-        senderId?: string
-        senderName?: string
-        isTyping?: boolean
-      }
-      const senderId = normalizeUuid(payload.senderId)
-      if (!senderId || senderId === validUserId) return
-      const cleanName = (payload.senderName || 'Someone').trim().slice(0, 60)
-      params.onTypingEvent(senderId, cleanName, Boolean(payload.isTyping))
-    })
-    .subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        isSubscribed = true
-        params.onStatusChange?.('subscribed')
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        isSubscribed = false
-        params.onStatusChange?.('disconnected')
-      } else if (status === 'CLOSED') {
-        isSubscribed = false
-        params.onStatusChange?.('closed')
-      }
-    })
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'conversation_participants',
+          filter: `conversation_id=eq.${validConvId}`,
+        },
+        () => {
+          params.onReceiptUpdate()
+        }
+      )
+      .on('broadcast', { event: 'typing' }, (eventPayload) => {
+        const payload = (eventPayload?.payload || {}) as {
+          senderId?: string
+          senderName?: string
+          isTyping?: boolean
+        }
+        const senderId = normalizeUuid(payload.senderId)
+        if (!senderId || senderId === validUserId) return
+        const cleanName = (payload.senderName || 'Someone').trim().slice(0, 60)
+        params.onTypingEvent(senderId, cleanName, Boolean(payload.isTyping))
+      })
+      .subscribe((status) => {
+        if (isCancelled) return
+        if (status === 'SUBSCRIBED') {
+          isSubscribed = true
+          params.onStatusChange?.('subscribed')
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          isSubscribed = false
+          params.onStatusChange?.('disconnected')
+        } else if (status === 'CLOSED') {
+          isSubscribed = false
+          params.onStatusChange?.('closed')
+        }
+      })
+
+    if (isCancelled) {
+      void supabase.removeChannel(channel)
+      return
+    }
+    activeChannel = channel
+  }
+
+  void startSubscription()
 
   return {
     sendTyping: (isTyping: boolean) => {
-      if (!isSubscribed) return
-      void channel.send({
+      if (!isSubscribed || !activeChannel || isCancelled) return
+      void activeChannel.send({
         type: 'broadcast',
         event: 'typing',
         payload: {
@@ -1151,8 +1176,12 @@ export function subscribeToConversationRealtime(params: {
       })
     },
     unsubscribe: () => {
+      isCancelled = true
       isSubscribed = false
-      void supabase.removeChannel(channel)
+      if (activeChannel) {
+        void supabase.removeChannel(activeChannel)
+        activeChannel = null
+      }
     },
   }
 }
@@ -1181,59 +1210,84 @@ export function subscribeToCampusPresence(params: {
   const supabase = getSupabase()
   params.onStatusChange?.('connecting')
 
-  const channel = supabase.channel('presence:campus', {
-    config: {
-      private: true,
-      presence: { key: validUserId },
-    },
-  })
-
-  const syncOnline = () => {
-    const rawState = channel.presenceState<{ user_id?: string; online_at?: string }>()
-    params.onOnlineUsersChange(extractActiveOnlineUserIds(rawState))
-  }
-
   let heartbeatTimer: number | null = null
+  let isCancelled = false
+  let activeChannel: ReturnType<typeof supabase.channel> | null = null
 
-  channel
-    .on('presence', { event: 'sync' }, syncOnline)
-    .on('presence', { event: 'join' }, syncOnline)
-    .on('presence', { event: 'leave' }, syncOnline)
-    .subscribe(async (status) => {
-      if (status === 'SUBSCRIBED') {
-        params.onStatusChange?.('subscribed')
-        await channel.track({
-          user_id: validUserId,
-          full_name: params.fullName,
-          online_at: new Date().toISOString(),
-        })
-        if (heartbeatTimer !== null && typeof window !== 'undefined') {
-          window.clearInterval(heartbeatTimer)
-        }
-        if (typeof window !== 'undefined') {
-          heartbeatTimer = window.setInterval(() => {
-            void channel.track({
-              user_id: validUserId,
-              full_name: params.fullName,
-              online_at: new Date().toISOString(),
-            })
-          }, 45_000)
-        }
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        params.onStatusChange?.('disconnected')
-        params.onOnlineUsersChange(new Set())
-      } else if (status === 'CLOSED') {
-        params.onStatusChange?.('closed')
-        params.onOnlineUsersChange(new Set())
-      }
+  const startPresence = async () => {
+    const existing = supabase
+      .getChannels()
+      .find((c) => c.topic === 'realtime:presence:campus')
+    if (existing) {
+      await supabase.removeChannel(existing)
+    }
+    if (isCancelled) return
+
+    const channel = supabase.channel('presence:campus', {
+      config: {
+        private: true,
+        presence: { key: validUserId },
+      },
     })
 
+    const syncOnline = () => {
+      const rawState = channel.presenceState<{ user_id?: string; online_at?: string }>()
+      params.onOnlineUsersChange(extractActiveOnlineUserIds(rawState))
+    }
+
+    channel
+      .on('presence', { event: 'sync' }, syncOnline)
+      .on('presence', { event: 'join' }, syncOnline)
+      .on('presence', { event: 'leave' }, syncOnline)
+      .subscribe(async (status) => {
+        if (isCancelled) return
+        if (status === 'SUBSCRIBED') {
+          params.onStatusChange?.('subscribed')
+          await channel.track({
+            user_id: validUserId,
+            full_name: params.fullName,
+            online_at: new Date().toISOString(),
+          })
+          if (heartbeatTimer !== null && typeof window !== 'undefined') {
+            window.clearInterval(heartbeatTimer)
+          }
+          if (typeof window !== 'undefined' && !isCancelled) {
+            heartbeatTimer = window.setInterval(() => {
+              void channel.track({
+                user_id: validUserId,
+                full_name: params.fullName,
+                online_at: new Date().toISOString(),
+              })
+            }, 45_000)
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          params.onStatusChange?.('disconnected')
+          params.onOnlineUsersChange(new Set())
+        } else if (status === 'CLOSED') {
+          params.onStatusChange?.('closed')
+          params.onOnlineUsersChange(new Set())
+        }
+      })
+
+    if (isCancelled) {
+      void supabase.removeChannel(channel)
+      return
+    }
+    activeChannel = channel
+  }
+
+  void startPresence()
+
   return () => {
+    isCancelled = true
     if (heartbeatTimer !== null && typeof window !== 'undefined') {
       window.clearInterval(heartbeatTimer)
     }
-    void channel.untrack()
-    void supabase.removeChannel(channel)
+    if (activeChannel) {
+      void activeChannel.untrack()
+      void supabase.removeChannel(activeChannel)
+      activeChannel = null
+    }
   }
 }
 
